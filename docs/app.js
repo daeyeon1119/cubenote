@@ -4,6 +4,8 @@ const main = $('#main');
 const txt = (s='')=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 const fmt = n=>n.toLocaleString('ko-KR');
 const symbols = {
+  eye:'<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>',
+  eyeOff:'<path d="M3 3l18 18M9.5 5.3A10 10 0 0 1 12 5c6.5 0 10 7 10 7a19 19 0 0 1-3.2 4.1M6 7a18 18 0 0 0-4 5s3.5 7 10 7a10 10 0 0 0 5-1.3M10 10a3 3 0 0 0 4 4"/>',
   search:'<circle cx="10.8" cy="10.8" r="7.5"/><path d="m16.4 16.4 4.6 4.6"/>',
   settings:'<path d="m9.5 3 .5-1h4l.7 2.5 1.9 1.1 2.5-.6 2 3.6-1.8 1.9v3l1.8 1.9-2 3.6-2.5-.6-1.9 1.1L14 22h-4l-.7-2.5-1.9-1.1-2.5.6-2-3.6 1.8-1.9v-3L2.9 8.6l2-3.6 2.5.6 1.9-1.1Z"/><circle cx="12" cy="12" r="3.6"/>',
   book:'<path d="M12 6C9 4 6 3.5 2 4.5v15c4-1 7-.5 10 1.3 3-1.8 6-2.3 10-1.3v-15C18 3.5 15 4 12 6Zm0 0v14"/>',
@@ -77,7 +79,7 @@ function ensureSet(s){
   return Promise.resolve();
 }
 const key='cubenote-v1';
-function defaults(){return {v:1,set:'OLL',done:{},saved:{},picks:{},size:1,dark:false}}
+function defaults(){return {v:1,set:'OLL',done:{},saved:{},picks:{},size:1,dark:false,hide:false}}
 function parseState(data) {
   if(data?.v!==1 || !data.done || !data.saved || !data.picks) throw Error();
   const v=defaults();
@@ -89,6 +91,7 @@ function parseState(data) {
   if(bySet.has(data.set))v.set=data.set;
   if([0,1,2].includes(data.size))v.size=data.size;
   v.dark=data.dark===true;
+  v.hide=data.hide===true;
   return v;
 }
 let state=defaults();
@@ -140,6 +143,15 @@ function formula(c){
 const savedBtn=c=>btn('star',icon('bookmark',21),'ib star '+(saved(c)?'filled':''),c.name+(saved(c)?' 북마크 해제':' 북마크'),c.id,`aria-pressed="${saved(c)}"`);
 const checkBtn=c=>btn('done',`<span class="checkbox">${icon('check',15)}</span>암기 완료`,'done '+(complete(c)?'yes':''),c.name+' 암기 완료',c.id,`role="checkbox" aria-checked="${complete(c)}"`);
 const label=c=>c.g||c.sub;
+// The preference is global. Each answer is opened only for this view.
+function answer(c,content,details=false){
+  if(!state.hide||!c.a.length)return content;
+  const title=details?'공식 '+c.a.length+'개 보기':'공식 보기';
+  return `<details class="answer ${details?'all-answers':''}">
+    <summary aria-label="${txt(c.name)} 공식 펼치기 또는 접기">
+      <span>${icon('eye',17)}${title}</span><span>${icon('eyeOff',17)}다시 숨기기</span>
+    </summary>${content}</details>`;
+}
 function card(c,context=false){
   const tag =context?puzzleNames[c.parent.p]+' · '+c.parent.label:label(c);
   const number=c.a.length;
@@ -147,7 +159,7 @@ function card(c,context=false){
   return `<article class="card ${complete(c)?'known':''}" data-case="${txt(c.id)}">
     <div class="cardmain"><div class="figure">${diagram(c)}</div>
     <div class="desc"><div class="casehead"><h3>${txt(c.name)}</h3>${tag?`<span class="tag">${txt(tag)}</span>`:''}</div>
-    <div class="algorithm">${formula(c)}</div></div></div>${savedBtn(c)}
+    ${answer(c,`<div class="algorithm">${formula(c)}</div>`)}</div></div>${savedBtn(c)}
     <div class="cardfoot">${checkBtn(c)}${btn('detail',count+icon('right',15),'detail',c.name+' 상세 보기',c.id)}</div>
   </article>`;
 }
@@ -181,7 +193,10 @@ function filters(base){
   const choices=[['all','전체',base.length],['miss','미암기',base.length-done],['done','암기 완료',done]];
   const types=current.cases.some(c=>c.sub||c.g);
   return `<div class="filters"><div>${choices.map(([v,label,n])=>btn('filter',label+(filter===v?' <b>'+fmt(n)+'</b>':''),filter===v?'active':'','',v)).join('')}</div>
-  ${tab==='home'&&types?btn('type',icon('filter',17)+'유형','type '+(group||sub?'on':''),'유형 필터'):''}</div>
+  <div class="filter-actions">
+    ${btn('hide',icon(state.hide?'eye':'eyeOff',17)+(state.hide?'공식 표시':'공식 숨기기'),'hide-mode '+(state.hide?'on':''),'공식 숨기기','',`aria-pressed="${state.hide}"`)}
+    ${tab==='home'&&types?btn('type',icon('filter',17)+'<span>유형</span>','type '+(group||sub?'on':''),'유형 필터'):''}
+  </div></div>
   ${tab==='home'&&(group||sub)?btn('clearType',txt([sub,group].filter(Boolean).join(' · '))+icon('close',17),'remove'):''}`;
 }
 function empty(title,desc,k='book'){
@@ -281,7 +296,7 @@ function detailView(){
   sheet(txt(c.name),`<div class="preview"><p>${heading}</p>${diagram(c)}
     <div class="row">${checkBtn(c)}${savedBtn(c)}</div></div>
     ${c.s?`<details><summary>세팅 공식</summary><div class="algorithm">${txt(c.s)}</div></details>`:''}
-    ${algs?`<h3>공식 ${c.a.length}개</h3><p>공식을 누르면 목록과 연습에 사용할 대표 공식으로 저장돼요.</p>${algs}`:'<p>이미 정사각형이므로 회전할 필요가 없어요.</p>'}`);
+    ${algs?answer(c,`<h3>공식 ${c.a.length}개</h3><p>공식을 누르면 목록과 연습에 사용할 대표 공식으로 저장돼요.</p>${algs}`,true):'<p>이미 정사각형이므로 회전할 필요가 없어요.</p>'}`);
 }
 const norm=t=>t.toLowerCase().replace(/[\s×·_-]/g,'').replace(/(\D)0(\d)/g,'$1$2').replace(/[′’]/g,"'");
 function results(){
@@ -318,7 +333,7 @@ function settings(){
     <p>암기 완료 ${fmt(n)}개 · 북마크 ${fmt(Object.keys(state.saved).length)}개</p>
     <p>기록은 이 기기에 저장돼요. 앱을 삭제하거나 기기를 바꾸기 전에 백업하세요.</p>
     <div class="row">${btn('export',icon('save',18)+'백업 저장','secondary big')}${btn('import',icon('load',18)+'불러오기','secondary big')}</div>
-    <div class="notice"><h3>큐브노트 1.0.1</h3>
+    <div class="notice"><h3>큐브노트 1.0.2</h3>
     <div class="row">${btn('update',icon('redo',16)+'업데이트 확인','secondary')}${installed()?'':btn('install','홈 화면에 설치','secondary')}</div>
     <p>퍼즐 9종 · 세트 ${sets.length}개 · 케이스 ${fmt(library.length)}개<br>원본 공식 ${fmt(LIB.originalCount)}개 · ${LIB.date} 기준</p>
     <p>SpeedCubeDB의 Gil Zussman과 커뮤니티 기여자가 만든 자료를 사용한 개인 학습용 비공식 앱입니다. 원본과 실시간으로 동기화되지 않습니다.</p>
@@ -406,6 +421,7 @@ async function action(act,val){
     case 'sub':sub=val;group='';limit=18;filter='all';render();typeSheet();break;
     case 'group':group=val;limit=18;filter='all';render();closeSheet();break;
     case 'clearType':resetFilters();render();break;
+    case 'hide':state.hide=!state.hide;save();render();break;
     case 'filter':filter=val;limit=18;render();break;
     case 'more':limit+=48;render();break;
     case 'moreResults':qLimit+=40;results();break;
@@ -416,7 +432,11 @@ async function action(act,val){
     case 'pick':{
       state.picks[subject.id]=Number(val); save();
       const y=$('.sheetbody').scrollTop;
-      detailView();$('.sheetbody').scrollTop=y;render();toast('대표 공식으로 저장했어요.');break;
+      const setupOpen=$('.sheetbody details:not(.answer)')?.open;
+      detailView();
+      if($('.all-answers'))$('.all-answers').open=true;
+      if(setupOpen)$('.sheetbody details:not(.answer)').open=true;
+      $('.sheetbody').scrollTop=y;render();toast('대표 공식으로 저장했어요.');break;
     }
     case 'copy':await copy(subject.a[val][0]);break;
     case 'settings':settings();break;
@@ -439,6 +459,7 @@ async function action(act,val){
 }
 document.addEventListener('click',e=>{
   const b=e.target.closest('button[data-act]');
+  if(e.target.closest('summary'))return;
   if(b)action(b.dataset.act,b.dataset.val);
   else if(e.target.classList.contains('veil'))closeSheet();
   else if(e.target.closest('article')&&!window.getSelection().toString())action('detail',e.target.closest('article').dataset.case);

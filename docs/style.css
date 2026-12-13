@@ -198,3 +198,32 @@ details .algorithm,.example{border-radius:12px;padding:14px;margin-top:10px;back
 @media(max-width:480px){.hero-art{height:auto;width:64%;top:50%;right:-8%;transform:translateY(-50%)}.hero-art img{transform:scale(1.12)}}
 @media(max-width:375px){.hero-info{padding:16px}.title h1{font-size:29px}.title span{font-size:13px}.card{padding:0 13px}.cardmain{gap:13px}.filters>div{gap:14px}.pill{padding:0 12px}.figure{width:72px}.casehead h3{font-size:18px}.card .star{right:1px}.choices button{padding:0 10px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+.filters .filter-actions{gap:18px}
+.filters .hide-mode{color:var(--mid);font-size:15px}
+.filters .hide-mode.on{color:var(--blue)}
+.answer{margin:0}
+.answer>summary{display:inline-flex;list-style:none;min-height:40px;align-items:center;padding:0 12px;border-radius:10px;background:var(--tint);color:var(--blue);font-size:14px}
+.answer>summary::-webkit-details-marker{display:none}
+.answer>summary span{display:inline-flex;align-items:center;gap:6px}
+.answer:not([open])>summary span:last-child,.answer[open]>summary span:first-child{display:none}
+.answer[open]>summary{background:var(--light);color:var(--mid)}
+.answer .algorithm{padding:0;margin-top:8px;background:none;color:var(--ink)}
+.answer.all-answers{margin-top:16px}
+.answer.all-answers>summary{width:100%;min-height:46px}
+.answer.all-answers .algorithm{margin:0}
+@media(max-width:760px){
+  .filters .filter-actions{gap:12px}
+  .filters .hide-mode{font-size:13px}
+  .answer>summary{font-size:13px}
+}
+@media(max-width:420px){
+  .filters .type span{display:none}
+  .filters .type{width:34px}
+  .filters .filter-actions{gap:8px}
+}
+@media(max-width:360px){
+  .filters>div{gap:10px}
+  .filters button{font-size:13px;gap:3px}
+  .filters .filter-actions{gap:4px}
+  .filters .type{width:29px}
+}
