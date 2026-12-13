@@ -104,6 +104,7 @@ img.diagram{border-radius:8px}
 .choices{gap:8px;flex-wrap:wrap;margin:14px 0 22px}
 .choices:first-child{margin-top:0}
 .choices button,.secondary{font-size:14px;padding:0 14px;min-height:40px}
+.choices button,.remove{max-width:100%;white-space:normal;overflow-wrap:anywhere}
 .choices button.on,.setlist button.on{color:var(--blue);background:var(--tint);border-color:transparent}
 .setlist button,.setting,.result{border-bottom:1px solid var(--line);width:100%;min-height:60px;white-space:normal;padding:13px 9px;text-align:left}
 .setlist button>span:first-child,.result span{display:grid;gap:4px}

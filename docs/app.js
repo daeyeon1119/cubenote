@@ -26,7 +26,7 @@ const icon=(k,size=20)=>`<svg class="icon" aria-hidden="true" width="${size}" he
 const btn=(act,body,cls='',label='',val='',extra='')=>`<button class="${cls}" data-act="${act}" data-val="${txt(val)}" ${label?'aria-label="'+txt(label)+'"':''} ${extra}>${body}</button>`;
 const pict=(act,k,label,val='',cls='')=>btn(act,icon(k,22),'ib '+cls,label,val);
 const puzzleNames = {'3x3':'3×3 큐브','2x2':'2×2 큐브','4x4':'4×4 큐브','5x5':'5×5 큐브','6x6':'6×6 큐브',SQ1:'스퀘어-1',Megaminx:'메가밍크스',Pyraminx:'피라밍크스',Skewb:'스큐브'};
-const short = {AdvancedF2L:'고급 F2L',EO4A:'EO 4a',AntiPLL:'Anti PLL',OrtegaOLL:'Ortega OLL',OrtegaPBL:'Ortega PBL',OLLParity:'OLL 패리티',PLLParity:'PLL 패리티','6x6L2E':'L2E','6x6L2C':'L2C',SQ1CS:'Cube Shape',SQ1Parity:'패리티',SarahsAdvanced:'Sarah’s Advanced'};
+const short = {AdvancedF2L:'Advanced F2L',EO4A:'EO 4a',AntiPLL:'Anti PLL',OrtegaOLL:'Ortega OLL',OrtegaPBL:'Ortega PBL',OLLParity:'OLL Parity',PLLParity:'PLL Parity','6x6L2E':'L2E','6x6L2C':'L2C',SQ1CS:'Cube Shape',SQ1Parity:'SQ1 Parity',SarahsAdvanced:'Sarah’s Advanced'};
 const descriptions = {
   F2L:'1·2층 동시에 맞추기',AdvancedF2L:'고급 1·2층 맞추기',OLL:'윗면 방향 맞추기',PLL:'마지막 층 위치 맞추기',
   COLL:'윗층 코너 맞추기',WV:'윈터 베리에이션',CMLL:'마지막 층 코너 맞추기',SBLS:'두 번째 블록의 마지막 슬롯',EO4A:'엣지 방향 맞추기',
@@ -37,14 +37,15 @@ const descriptions = {
   CS:'큐브 모양 만들기',CO:'코너 방향 맞추기',EO:'엣지 방향 맞추기',CP:'코너 위치 맞추기',EP:'엣지 위치 맞추기',
   L3E:'마지막 엣지 세 개',L4E:'마지막 엣지 네 개'
 };
-const groups = {
+// Retain the previous Korean names as search aliases only.
+const groupAliases = {
   'Dot Case':'점 모양','Square Shapes':'사각형','Lightning Shapes':'번개 모양','Fish Shapes':'물고기 모양','Knight Move Shapes':'나이트 모양',
   'All Corners Oriented':'코너 정렬','Awkward Shapes':'특수 모양','Line Shapes':'일자 모양','Free Pairs':'기본 페어','Disconnected Pairs':'분리된 페어','Connected Pairs':'붙은 페어',
   'Corner In Slot':'코너가 슬롯에 있음','Edge In Slot':'엣지가 슬롯에 있음','Pieces In Slot':'두 조각이 슬롯에 있음','Adj Swap':'인접 교환','Opp Swap':'대각 교환',
   'Last Layer':'마지막 층'
 };
-const local=(g)=>groups[g]||g.replace(/ Shapes$/,' 모양');
-const slot = {Standard:'표준 공식',Inverse:'세팅 역순으로 계산','Front Right':'앞 오른쪽','Front Left':'앞 왼쪽','Back Left':'뒤 왼쪽','Back Right':'뒤 오른쪽','Front Slot':'앞 슬롯','Left Slot ML4E':'왼쪽 ML4E','Right Slot ML4E':'오른쪽 ML4E'};
+const searchAlias=g=>groupAliases[g]||g.replace(/ Shapes$/,' 모양');
+const formulaNotes = {Standard:'표준 공식',Inverse:'세팅 역순으로 계산'};
 const sets=LIB.sets, bySet=new Map(), byId=new Map(), library=[];
 for (const set of sets) {
   const base=set.id.replace(/^(Megaminx|SQ1|6x6)/,'');
@@ -138,7 +139,7 @@ function formula(c){
 }
 const savedBtn=c=>btn('star',icon('bookmark',21),'ib star '+(saved(c)?'filled':''),c.name+(saved(c)?' 북마크 해제':' 북마크'),c.id,`aria-pressed="${saved(c)}"`);
 const checkBtn=c=>btn('done',`<span class="checkbox">${icon('check',15)}</span>암기 완료`,'done '+(complete(c)?'yes':''),c.name+' 암기 완료',c.id,`role="checkbox" aria-checked="${complete(c)}"`);
-const label=c=>local(c.g||c.sub);
+const label=c=>c.g||c.sub;
 function card(c,context=false){
   const tag =context?puzzleNames[c.parent.p]+' · '+c.parent.label:label(c);
   const number=c.a.length;
@@ -181,7 +182,7 @@ function filters(base){
   const types=current.cases.some(c=>c.sub||c.g);
   return `<div class="filters"><div>${choices.map(([v,label,n])=>btn('filter',label+(filter===v?' <b>'+fmt(n)+'</b>':''),filter===v?'active':'','',v)).join('')}</div>
   ${tab==='home'&&types?btn('type',icon('filter',17)+'유형','type '+(group||sub?'on':''),'유형 필터'):''}</div>
-  ${tab==='home'&&(group||sub)?btn('clearType',txt([sub,local(group)].filter(Boolean).join(' · '))+icon('close',17),'remove'):''}`;
+  ${tab==='home'&&(group||sub)?btn('clearType',txt([sub,group].filter(Boolean).join(' · '))+icon('close',17),'remove'):''}`;
 }
 function empty(title,desc,k='book'){
   return `<div class="empty">${icon(k,36)}<h3>${title}</h3><p>${desc}</p></div>`;
@@ -268,15 +269,15 @@ function typeSheet(){
   const unique=arr=>[...new Set(arr.filter(Boolean))];
   const sections=unique(current.cases.map(c=>c.sub));
   const types=unique(current.cases.filter(c=>!sub||c.sub===sub).map(c=>c.g));
-  const options=(items,act,selected)=>`<div class="choices">${['',...items].map(x=>btn(act,txt(local(x)||'전체'),selected===x?'on':'','',x)).join('')}</div>`;
+  const options=(items,act,selected)=>`<div class="choices">${['',...items].map(x=>btn(act,txt(x||'전체'),selected===x?'on':'','',x)).join('')}</div>`;
   sheet('유형 필터', (sections.length?'<h3>세부 세트</h3>'+options(sections,'sub',sub):'')+(types.length?'<h3>모양</h3>'+options(types,'group',group):'')+
   btn('close',fmt(baseCases().length)+'개 케이스 보기','primary'));
 }
 function detailView(){
   const c=subject;
   panel='detail';
-  const heading=[puzzleNames[c.parent.p],c.parent.label,c.sub,local(c.g)].filter(Boolean).map(txt).join(' · ');
-  const algs=c.a.map(([alg,pos],i)=>`<div class="option ${i===chosen(c)?'selected':''}">${btn('pick',`<small>${txt(slot[pos]||'공식 '+(i+1))} ${i===chosen(c)?' · 대표 공식 '+icon('check',14):''}</small><span class="algorithm">${txt(alg)}</span>`,'pick','',i,`aria-pressed="${i===chosen(c)}"`)}${pict('copy','copy','공식 '+(i+1)+' 복사',i)}</div>`).join('');
+  const heading=[puzzleNames[c.parent.p],c.parent.label,c.sub,c.g].filter(Boolean).map(txt).join(' · ');
+  const algs=c.a.map(([alg,pos],i)=>`<div class="option ${i===chosen(c)?'selected':''}">${btn('pick',`<small>${txt(formulaNotes[pos]||pos||'공식 '+(i+1))} ${i===chosen(c)?' · 대표 공식 '+icon('check',14):''}</small><span class="algorithm">${txt(alg)}</span>`,'pick','',i,`aria-pressed="${i===chosen(c)}"`)}${pict('copy','copy','공식 '+(i+1)+' 복사',i)}</div>`).join('');
   sheet(txt(c.name),`<div class="preview"><p>${heading}</p>${diagram(c)}
     <div class="row">${checkBtn(c)}${savedBtn(c)}</div></div>
     ${c.s?`<details><summary>세팅 공식</summary><div class="algorithm">${txt(c.s)}</div></details>`:''}
@@ -291,12 +292,12 @@ function results(){
     for(const c of library){
       const code=norm(c.n);
       if(code===key||norm(c.parent.label+c.n)===key)matches.push(c);
-      else if(norm([c.parent.p,c.parent.label,c.n,c.sub,c.g,local(c.g),puzzleNames[c.parent.p],c.parent.desc].join(' ')).includes(key))partial.push(c);
+      else if(norm([c.parent.p,c.parent.label,c.n,c.sub,c.g,searchAlias(c.g),puzzleNames[c.parent.p],c.parent.desc].join(' ')).includes(key))partial.push(c);
       else if(c.a.some(([a])=>norm(a).includes(key)))other.push(c);
     }
     matches.push(...partial,...other);
   }
-  $('#results').innerHTML=!key?empty('모든 퍼즐에서 검색해요','OLL 21, PLL Aa, 번개 모양 또는 회전 기호를 입력하세요.','search'):
+  $('#results').innerHTML=!key?empty('모든 퍼즐에서 검색해요','OLL 21, PLL Aa, Lightning Shapes 또는 회전 기호를 입력하세요.','search'):
     matches.length?`<p>검색 결과 ${fmt(matches.length)}개</p>${matches.slice(0,qLimit).map(c=>btn('detail',diagram(c)+`<span><strong>${txt(c.name)}</strong><small>${puzzleNames[c.parent.p]} · ${txt(c.parent.label)} ${complete(c)?' · 암기 완료':''}</small></span>`+icon('right',18),'result','',c.id)).join('')}${more(matches.length,qLimit,'moreResults')}`:
     empty('검색 결과가 없어요','케이스 이름이나 공식 일부를 입력해 보세요.','search');
 }
@@ -317,7 +318,7 @@ function settings(){
     <p>암기 완료 ${fmt(n)}개 · 북마크 ${fmt(Object.keys(state.saved).length)}개</p>
     <p>기록은 이 기기에 저장돼요. 앱을 삭제하거나 기기를 바꾸기 전에 백업하세요.</p>
     <div class="row">${btn('export',icon('save',18)+'백업 저장','secondary big')}${btn('import',icon('load',18)+'불러오기','secondary big')}</div>
-    <div class="notice"><h3>큐브노트 1.0</h3>
+    <div class="notice"><h3>큐브노트 1.0.1</h3>
     <div class="row">${btn('update',icon('redo',16)+'업데이트 확인','secondary')}${installed()?'':btn('install','홈 화면에 설치','secondary')}</div>
     <p>퍼즐 9종 · 세트 ${sets.length}개 · 케이스 ${fmt(library.length)}개<br>원본 공식 ${fmt(LIB.originalCount)}개 · ${LIB.date} 기준</p>
     <p>SpeedCubeDB의 Gil Zussman과 커뮤니티 기여자가 만든 자료를 사용한 개인 학습용 비공식 앱입니다. 원본과 실시간으로 동기화되지 않습니다.</p>
