@@ -1,0 +1,22 @@
+# Publish only reviewed Pages files. Everything else is local.
+/*
+!/.gitignore
+!/README.md
+!/docs/
+/docs/*
+!/docs/.nojekyll
+!/docs/NOTICE.txt
+!/docs/OFL.txt
+!/docs/app.js
+!/docs/pwa.js
+!/docs/index.html
+!/docs/style.css
+!/docs/logo.svg
+!/docs/cube.svg
+!/docs/pretendard.woff2
+!/docs/icon-192.png
+!/docs/icon-512.png
+!/docs/manifest.webmanifest
+!/docs/sw.js
+!/docs/library.json
+!/docs/library-*.bin
