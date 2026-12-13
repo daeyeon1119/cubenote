@@ -232,6 +232,10 @@ function render(){
 function more(total,shown,act='more'){
   return total>shown?btn(act,`더 보기 · ${fmt(shown)} / ${fmt(total)} ${icon('down',16)}`,'more'):'';
 }
+function setupDetails(c){
+  if(!c.s)return '';
+  return `<details class="setup"><summary>세팅 공식 ${icon('down',17)}</summary><div class="algorithm">${txt(c.s)}</div></details>`;
+}
 function practiceView(){
   if(!drill){
     const n=current.cases.length,d=progress(current),star=current.cases.filter(saved).length;
@@ -246,9 +250,9 @@ function practiceView(){
   if(!c)return `<section class="practice"><div class="success">${icon('check',34)}</div><h2>연습을 마쳤어요</h2><p>${items.length}개 중 ${score}개를 기억했어요.</p>${btn('end','연습으로 돌아가기','primary')}</section>`;
   return `<section class="practice quiz"><div class="row"><b>${txt(current.label)} 연습　${i+1} / ${items.length}</b>${btn('end','연습 종료','secondary')}</div>
     ${diagram(c)}<h2>${txt(c.name)}</h2>
-    ${shown?`<div class="algorithm">${formula(c)}</div><p>선택한 결과로 암기 체크가 업데이트돼요.</p>
+    ${shown?`<div class="algorithm solution">${formula(c)}</div><p>선택한 결과로 암기 체크가 업데이트돼요.</p>
     <div class="row">${btn('grade','다시 외울게요','secondary big','','no')}${btn('grade','기억했어요','primary','','yes')}</div>`:
-    `<p>이 케이스의 공식을 떠올려 보세요.</p>${btn('show','공식 확인','primary')}`}</section>`;
+    `<p>이 케이스의 공식을 떠올려 보세요.</p>${setupDetails(c)}${btn('show','공식 확인','primary')}`}</section>`;
 }
 function begin(){
   const items=current.cases.filter(c=>drillPool==='all'||(drillPool==='saved'?saved(c):complete(c)===(drillPool==='done')));
@@ -295,7 +299,7 @@ function detailView(){
   const algs=c.a.map(([alg,pos],i)=>`<div class="option ${i===chosen(c)?'selected':''}">${btn('pick',`<small>${txt(formulaNotes[pos]||pos||'공식 '+(i+1))} ${i===chosen(c)?' · 대표 공식 '+icon('check',14):''}</small><span class="algorithm">${txt(alg)}</span>`,'pick','',i,`aria-pressed="${i===chosen(c)}"`)}${pict('copy','copy','공식 '+(i+1)+' 복사',i)}</div>`).join('');
   sheet(txt(c.name),`<div class="preview"><p>${heading}</p>${diagram(c)}
     <div class="row">${checkBtn(c)}${savedBtn(c)}</div></div>
-    ${c.s?`<details><summary>세팅 공식</summary><div class="algorithm">${txt(c.s)}</div></details>`:''}
+    ${setupDetails(c)}
     ${algs?answer(c,`<h3>공식 ${c.a.length}개</h3><p>공식을 누르면 목록과 연습에 사용할 대표 공식으로 저장돼요.</p>${algs}`,true):'<p>이미 정사각형이므로 회전할 필요가 없어요.</p>'}`);
 }
 const norm=t=>t.toLowerCase().replace(/[\s×·_-]/g,'').replace(/(\D)0(\d)/g,'$1$2').replace(/[′’]/g,"'");
@@ -333,7 +337,7 @@ function settings(){
     <p>암기 완료 ${fmt(n)}개 · 북마크 ${fmt(Object.keys(state.saved).length)}개</p>
     <p>기록은 이 기기에 저장돼요. 앱을 삭제하거나 기기를 바꾸기 전에 백업하세요.</p>
     <div class="row">${btn('export',icon('save',18)+'백업 저장','secondary big')}${btn('import',icon('load',18)+'불러오기','secondary big')}</div>
-    <div class="notice"><h3>큐브노트 1.0.2</h3>
+    <div class="notice"><h3>큐브노트 1.0.3</h3>
     <div class="row">${btn('update',icon('redo',16)+'업데이트 확인','secondary')}${installed()?'':btn('install','홈 화면에 설치','secondary')}</div>
     <p>퍼즐 9종 · 세트 ${sets.length}개 · 케이스 ${fmt(library.length)}개<br>원본 공식 ${fmt(LIB.originalCount)}개 · ${LIB.date} 기준</p>
     <p>SpeedCubeDB의 Gil Zussman과 커뮤니티 기여자가 만든 자료를 사용한 개인 학습용 비공식 앱입니다. 원본과 실시간으로 동기화되지 않습니다.</p>

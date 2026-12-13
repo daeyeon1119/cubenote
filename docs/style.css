@@ -139,7 +139,15 @@ details .algorithm,.example{border-radius:12px;padding:14px;margin-top:10px;back
 .practice p{margin:10px 0 22px}
 .practice .choices{justify-content:center}
 .quiz .diagram{width:55%;max-width:220px;margin:30px auto}
-.quiz .algorithm{font-size:calc(var(--alg) + 4px);padding:16px;background:var(--light);border-radius:12px;margin-top:16px}
+.quiz .solution{font-size:calc(var(--alg) + 4px);padding:16px;background:var(--light);border-radius:12px;margin-top:16px}
+.setup>summary{display:flex;align-items:center;gap:6px;list-style:none;min-height:44px}
+.setup>summary::-webkit-details-marker{display:none}
+.setup[open]>summary .icon{transform:rotate(180deg)}
+.quiz .setup{margin:0 0 12px;border:1px solid var(--line);border-radius:13px;background:var(--light)}
+.quiz .setup>summary{justify-content:center;color:var(--blue)}
+.quiz .setup .algorithm{margin:0 14px;padding:12px 0 14px;border-top:1px solid var(--line);color:var(--ink);text-wrap:balance}
+.quiz:has(.setup) .diagram{margin:20px auto;max-width:185px}
+.quiz:has(.setup) p{margin:7px 0 16px}
 .success svg{margin:0 auto 14px;color:var(--blue)}
 .unlock input{display:block;width:100%;padding:12px;background:var(--light);border-radius:12px;margin:0 0 10px}
 .unlock{margin-top:7vh;max-width:410px}
