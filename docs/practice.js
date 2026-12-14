@@ -36,7 +36,7 @@ function rememberSession(){
     const ids=list=>Array.from(list,c=>c.id);
     const now=performance.now();
     const base=d.endless||d.mode==='focus'?d.initial:new Set(d.items);
-    state.session={mode:d.mode,initial:ids(base),items:ids(d.items),repeat:ids(d.repeat),choices:ids(d.choices||[]),
+    state.session={mode:d.mode,target:d.target,runCount:d.runCount,reason:d.reason,lab:d.lab,initial:ids(base),items:ids(d.items),repeat:ids(d.repeat),choices:ids(d.choices||[]),
       pick:d.pick||null,i:d.i,random:d.random,turn:d.turn,setup:d.setup,hint:d.hint,shown:d.shown,
       ms:d.ms,solve:d.solveStart==null?d.solve:Math.round(now-d.solveStart),
       elapsed:Math.round(d.elapsed+(d.run==null?0:now-d.run)),endless:d.endless,score:d.score,
@@ -73,7 +73,7 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden)persistPrac
 function hintMoves(c){
   const alg=expandedNotation(mainAlg(c)||'');
   if(!alg)return [];
-  const moves=canPlay(c)?readMoves(alg,Number(c.parent.p[0])):null;
+  const moves=canPlay(c)?readMoves(alg,Number(c.parent.p[0]),leftMode(c)):null;
   if(moves)return moves.map(m=>m.label);
   return alg.replaceAll('/',' / ').replace(/[()]/g,' ').trim().split(/\s+/).filter(Boolean);
 }
@@ -83,7 +83,7 @@ function hintPanel(c){
   const {turn,hint}=drill;
   const count=Math.min(hint*3,n-1);
   const label=hint?'다음 힌트':'부분 힌트';
-  return `<div class="hint-box">${hint?`<div class="algorithm" aria-live="polite">${turn?unturn(turn)+' ':''}${txt(tokens.slice(0,count).join(' '))} <span>···</span></div><small>힌트를 본 문제는 오늘 다시 복습해요.</small>`:''}
+  return `<div class="hint-box">${hint?`<div class="algorithm" aria-live="polite">${turn?handText(c,unturn(turn))+' ':''}${txt(tokens.slice(0,count).join(' '))} <span>···</span></div><small>힌트를 본 문제는 오늘 다시 복습해요.</small>`:''}
     ${hint<2&&count<n-1?btn('hint',icon('eye',16)+label,'textlink'):''}</div>`;
 }
 function giveHint(){
@@ -165,6 +165,7 @@ function trainingOptions(){
     `<div class="choices pools">${Object.entries(pools).map(([id,name])=>btn('pool',name+' <b>'+fmt(poolOf(id).length)+'</b>',drillPool===id?'on':'','',id)).join('')}</div>`;
   return resumeCard()+(folder?'':cover()+setRow())+`<section class="practice config">
     <div class="row"><h2>암기 연습</h2><div class="row">${!folder?btn('selectCases','케이스 고르기','textlink'):''}${btn('folders',icon('folder',17)+'내 폴더','textlink')}</div></div>
+    ${advancedTraining(n,focus)}
     <div class="choices modes">${Object.entries(modeNames).map(([id,name])=>btn('mode',name,id===practiceMode?'on':'','',id,`aria-pressed="${id===practiceMode}"`)).join('')}</div>
     ${practiceMode==='sides'?'<p>앞면과 오른쪽 면만 보고 PLL 이름을 맞혀 보세요.</p>':practiceMode==='identify'?'<p>그림에 맞는 케이스 이름을 고르세요. 암기 체크는 그대로 유지돼요.</p>':''}
     ${focus?focusOptions(list):range}
@@ -207,7 +208,7 @@ function twoSides(c,turn){
 function quizHeader(c){
   const d=drill;
   return `<div class="row quiz-header"><b>${txt(d.mode==='recall'?c.parent.label:modeNames[d.mode])}　${(d.answered||0)+1} / ${d.endless?'∞':d.items.length}</b>
-    <div class="row">${btn('pause','저장 후 나가기','textlink')}${btn('end','종료','secondary','연습 종료')}</div></div>`;
+    <div class="row">${btn('pause','저장 후 나가기','textlink')}${btn('end','종료','secondary','연습 종료')}</div></div>${challengeMeter()}`;
 }
 function recognitionView(c){
   const d=drill,correct=d.pick===c.id;
@@ -237,6 +238,8 @@ function recordName(index){
   d.pick=d.choices[index].id;
   stopRecognition();
   d.shown=true;
+  if(d.pick!==c.id)d.reason='shape';
+  logPerformance(c,d.pick===c.id,d,true);
   r.tries++;day.tries++;
   if(d.ms!=null){day.timed++;day.ms+=d.ms}
   if(d.pick===c.id){day.ok++;r.confused=0}
@@ -267,6 +270,10 @@ function advanceQuestion(ok){
     d.repeat.add(c);d.items.splice(d.i+3,0,c);
   }
   d.i++;d.answered=(d.answered||0)+1;
+  if(d.target){
+    d.runCount=ok&&!d.hint?d.runCount+1:0;state.bestRun=Math.max(state.bestRun,d.runCount);
+    if(d.runCount>=d.target){d.endless=false;d.items.length=d.i}
+  }
   nextQuestion();render();window.scrollTo(0,0);
 }
 
@@ -358,5 +365,6 @@ function practiceAction(act,val){
         <div class="row">${btn('editFolder','취소','secondary big','',folderDraft.index)}${btn('confirmFolderDelete','폴더 삭제','primary')}</div>`);break;
     case 'confirmFolderDelete':
       state.folders.splice(folderDraft.index,1);folderIndex=-1;save();folderSheet();render();break;
+    default:coachAction(act,val);break;
   }
 }

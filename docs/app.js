@@ -120,12 +120,13 @@ const progress=set=>set.cases.reduce((n,c)=>n+Number(complete(c)),0);
 const pct=(n,t)=>Math.floor(100*n/t);
 const inks={y:'#ffda38',b:'#387cf5',g:'#22c78c',r:'#f14748',o:'#ff8b28',w:'#ffffff',x:'#a2acbb',d:'#40485c',k:'#1a2231'};
 function diagram(c){
+  const flip=useLeft(c)?' style="transform:scaleX(-1)"':'';
   const pic=c.pic;
-  if(pic.startsWith('cases/'))return `<img class="diagram" alt="${txt(c.name)} 모양" src="${drawings[pic]}">`;
+  if(pic.startsWith('cases/'))return `<img class="diagram"${flip} alt="${txt(c.name)} 모양" src="${drawings[pic]}">`;
   const n=Number(pic[0]),u=72/n;
   let content='';
   const box=(x,y,w,h,i)=>{
-    const col=pic[i];
+    const col=flip?({r:'o',o:'r'})[pic[i]]||pic[i]:pic[i];
     const side=i>n*n;
     if(side && col==='x')return;
     const gap=side?1.35:1.1;
@@ -137,11 +138,11 @@ function diagram(c){
     const pos=14+u*i,j=1+n*n+i*4;
     box(pos,0,u,11,j); box(pos,89,u,11,j+1);box(0,pos,11,u,j+2);box(89,pos,11,u,j+3);
   }
-  return `<svg class="diagram" viewBox="0 0 100 100" role="img" aria-label="${txt(c.name)} 모양">${content}</svg>`;
+  return `<svg class="diagram" viewBox="0 0 100 100" role="img" aria-label="${txt(c.name)} 모양"><g ${flip?'transform="translate(100 0) scale(-1 1)"':''}>${content}</g></svg>`;
 }
 function formula(c){
   const base=mainAlg(c);
-  return base?highlight(base):'<small>이미 완성된 모양</small>';
+  return base?highlight(handText(c,base)):'<small>이미 완성된 모양</small>';
 }
 const savedBtn=c=>btn('star',icon('bookmark',21),'ib star '+(saved(c)?'filled':''),c.name+(saved(c)?' 북마크 해제':' 북마크'),c.id,`aria-pressed="${saved(c)}"`);
 const checkBtn=c=>btn('done',`<span class="checkbox">${icon('check',15)}</span>암기 완료`,'done '+(complete(c)?'yes':''),c.name+' 암기 완료',c.id,`role="checkbox" aria-checked="${complete(c)}"`);
@@ -239,7 +240,7 @@ function more(total,shown,act='more'){
 }
 function setupDetails(c,turn=0,open=false){
   if(!c.s)return '';
-  const setup=c.s+(turn?' '+auf[turn]:'');
+  const setup=handText(c,c.s+(turn?' '+auf[turn]:''));
   return `<details class="setup" ${open?'open':''}><summary>세팅 공식 ${icon('down',17)}</summary><div class="algorithm">${txt(setup)}</div></details>`;
 }
 let previousFocus, previousScroll=0;
@@ -253,6 +254,9 @@ function sheet(title,body,big=false){
   $('.sheetbar button').focus({preventScroll:true});
 }
 function closeSheet(){
+  if(panel==='lab'&&leaveLab())return;
+  if(panel==='record'||panel==='algCompare'){detailView();return}
+  if(parentPanel==='recommend'){parentPanel='';recommendationSheet();return}
   if(panel==='folderEdit'||panel==='folderDelete'){folderSheet();return}
   if(panel==='player'&&playerFromDetail){detailView();if($('.all-answers'))$('.all-answers').open=true;return}
   if(panel==='edit'||panel==='compare'){detailView();return}
@@ -285,12 +289,12 @@ function detailView(){
   const heading=[puzzleNames[c.parent.p],c.parent.label,c.sub,c.g].filter(Boolean).map(txt).join(' · ');
   const list=c.a.map(([alg,pos],i)=>[alg,pos,i]);
   if(state.custom[c.id])list.unshift([state.custom[c.id],'내 공식',-1]);
-  const algs=list.map(([alg,pos,i])=>`<div class="option ${i===chosen(c)?'selected':''}">${btn('pick',`<small>${txt(formulaNotes[pos]||pos||'공식 '+(i+1))} ${i===chosen(c)?' · 대표 공식 '+icon('check',14):''}</small><span class="algorithm">${highlight(alg)}</span>`,'pick','',i,`aria-pressed="${i===chosen(c)}"`)}${pict('copy','copy',(i===-1?'내 공식':'공식 '+(i+1))+' 복사',i)}</div>`).join('');
-  sheet(txt(c.name),`<div class="preview"><p>${heading}</p>${diagram(c)}
+  const algs=list.map(([alg,pos,i])=>`<div class="option ${i===chosen(c)?'selected':''}">${btn('pick',`<small>${txt(formulaNotes[pos]||pos||'공식 '+(i+1))} ${i===chosen(c)?' · 대표 공식 '+icon('check',14):''}</small><span class="algorithm">${highlight(handText(c,alg))}</span>`,'pick','',i,`aria-pressed="${i===chosen(c)}"`)}${pict('copy','copy',(i===-1?'내 공식':'공식 '+(i+1))+' 복사',i)}</div>`).join('');
+  sheet(txt(c.name),`<div class="preview"><p>${useLeft(c)?'왼손 미러 · ':''}${heading}</p>${diagram(c)}
     <div class="row">${checkBtn(c)}${savedBtn(c)}</div></div>
     ${caseExtras(c)}
     ${setupDetails(c)}
-    ${algs?answer(c,`${state.notes[c.id]?'<p class="my-note">'+txt(state.notes[c.id])+'</p>':''}${canPlay(c)?playButton(c):''}<h3>공식 ${list.length}개</h3><p>공식을 누르면 목록과 연습에 사용할 대표 공식으로 저장돼요.</p>${algs}`,true):answer(c,(state.notes[c.id]?'<p class="my-note">'+txt(state.notes[c.id])+'</p>':'')+'<p>이미 정사각형이므로 회전할 필요가 없어요.</p>')}`);
+    ${algs?answer(c,`${state.notes[c.id]?'<p class="my-note">'+txt(state.notes[c.id])+'</p>':''}${canPlay(c)?playButton(c):''}<div class="row compare-head"><h3>공식 ${list.length}개</h3>${list.length>1?btn('algCompare','공식 비교 · 최소 동작순','textlink'):''}</div><p>공식을 누르면 목록과 연습에 사용할 대표 공식으로 저장돼요.</p>${algs}`,true):answer(c,(state.notes[c.id]?'<p class="my-note">'+txt(state.notes[c.id])+'</p>':'')+'<p>이미 정사각형이므로 회전할 필요가 없어요.</p>')}`);
 }
 const norm=t=>t.toLowerCase().replace(/[\s×·_-]/g,'').replace(/(\D)0(\d)/g,'$1$2').replace(/[′’]/g,"'");
 function results(){
@@ -323,6 +327,8 @@ function settings(){
     <div class="choices">${['작게','기본','크게'].map((v,i)=>btn('size',v,i===state.size?'on':'','',i)).join('')}</div>
     <div class="example algorithm">R U R' U' F2 R U2 R'</div>
     ${btn('dark',`다크 모드<span class="switch ${state.dark?'on':''}"></span>`,'setting','','',`role="switch" aria-checked="${state.dark}"`)}
+    ${switchRow('left','왼손잡이 모드')}
+    <p>2×2~6×6 공식과 세팅을 좌우 반전해요. 케이스 이름을 맞히는 퀴즈는 원래 방향을 사용해요. 내 공식은 원래 방향으로 입력하세요.</p>
     ${switchRow('triggers','자주 쓰는 동작 묶음에 색 넣기')}
     <h3>복습 일정</h3>
     <p>처음 외우면 하루 뒤에 복습해요. 복습일에 맞히면 다음 간격이 3일, 7일, 14일, 30일로 늘어나요. 같은 날 여러 번 맞혀도 단계는 한 번만 올라가요.</p>
@@ -332,7 +338,7 @@ function settings(){
     <p>암기 완료 ${fmt(n)}개 · 북마크 ${fmt(Object.keys(state.saved).length)}개</p>
     <p>기록은 이 기기에 저장돼요. 앱을 삭제하거나 기기를 바꾸기 전에 백업하세요.</p>
     <div class="row">${btn('export',icon('save',18)+'백업 저장','secondary big')}${btn('import',icon('load',18)+'불러오기','secondary big')}</div>
-    <div class="notice"><h3>큐브노트 1.2.0</h3>
+    <div class="notice"><h3>큐브노트 1.3.0</h3>
     <div class="row">${btn('update',icon('redo',16)+'업데이트 확인','secondary')}${installed()?'':btn('install','홈 화면에 설치','secondary')}</div>
     <p>퍼즐 9종 · 세트 ${sets.length}개 · 케이스 ${fmt(library.length)}개<br>원본 공식 ${fmt(LIB.originalCount)}개 · ${LIB.date} 기준</p>
     <p>SpeedCubeDB의 Gil Zussman과 커뮤니티 기여자가 만든 자료를 사용한 개인 학습용 비공식 앱입니다. 원본과 실시간으로 동기화되지 않습니다.</p>
@@ -398,9 +404,10 @@ let waiting=false;
 async function action(act,val){
   if(waiting)return;
   let needed=[];
-  if(['search','folders','resume'].includes(act)||(act==='tab'&&val==='stats'))needed=sets;
+  if(['search','folders','resume','recommend','runRecommended'].includes(act)||(act==='tab'&&val==='stats'))needed=sets;
   if(act==='mode'&&val==='sides')needed=[bySet.get('PLL')];
-  if(act==='start'&&practiceMode==='identify'&&current.cases.length<4)needed=sets.filter(s=>s.p===current.p);
+  if(act==='cfop')needed=['F2L','OLL','PLL'].map(id=>bySet.get(id));
+  if(['start','runChallenge'].includes(act)&&practiceMode==='identify'&&current.cases.length<4)needed=sets.filter(s=>s.p===current.p);
   if(act==='tab'&&val==='saved')needed=sets.filter(s=>s.cases.some(saved));
   if(act==='set')needed=[bySet.get(val)];
   if(act==='confirm')needed=[bySet.get(pending.set)];
@@ -432,6 +439,7 @@ async function action(act,val){
     case 'more':limit+=48;render();break;
     case 'moreResults':qLimit+=40;results();break;
     case 'detail':
+      if(panel==='recommend')parentPanel='recommend';
       if(panel==='notebook')parentPanel='notebook';
       if(panel==='search'){parentPanel='search';previousScroll=$('.sheetbody').scrollTop}
       subject=byId.get(val);detailView();break;
@@ -445,7 +453,7 @@ async function action(act,val){
       if(setupOpen)$('.sheetbody .setup').open=true;
       $('.sheetbody').scrollTop=y;render();toast('대표 공식으로 저장했어요.');break;
     }
-    case 'copy':await copy(val==='-1'?state.custom[subject.id]:expandedNotation(subject.a[val][0]));break;
+    case 'copy':await copy(handText(subject,val==='-1'?state.custom[subject.id]:subject.a[val][0]));break;
     case 'settings':settings();break;
     case 'size':state.size=Number(val);save();theme();settings();break;
     case 'dark':state.dark=!state.dark;save();theme();settings();break;

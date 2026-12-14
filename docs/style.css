@@ -392,3 +392,82 @@ details .algorithm,.example{border-radius:12px;padding:14px;margin-top:10px;back
   .quiz-header .secondary{padding:0 8px}
   .focus-group{gap:5px}.focus-group div{font-size:12px}
 }
+
+
+/* New practice tools */
+.specials{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin:8px 0 16px}
+.specials .secondary{padding:0 4px;color:var(--blue);background:var(--tint);border:0;gap:5px;font-size:14px;min-height:44px}
+.config .modes{margin-top:12px}
+.extra-info{margin:0 0 12px;justify-content:space-evenly}
+.extra-info .try-cube,.practical .try-cube{background:var(--tint);color:var(--blue);border:0}
+.quiz .practical{margin:10px 0}
+.quiz .practical .secondary{flex:1;margin:0;min-height:44px;padding:0 7px;min-width:0}
+.sheetbody .compare-head{margin-top:12px}
+.sheetbody .compare-head h3{margin:0;align-self:center}
+.alg-duo{display:grid;grid-template-columns:1fr 1fr;margin:12px 0 20px;gap:10px}
+.alg-duo>div{display:flex;flex-direction:column;align-items:stretch;text-align:center;min-width:0;border:1px solid var(--line);padding:10px;border-radius:16px}
+.alg-duo select{padding:8px;font-size:14px;margin:0 0 12px}
+.alg-duo b{font-size:14px;color:var(--blue)}
+.alg-duo .algorithm{margin:14px 0;flex:1}
+.alg-duo .secondary{padding:0 6px}
+.log{width:100%;border-collapse:collapse;color:var(--mid);font-size:14px;text-align:center;font-variant-numeric:tabular-nums}
+.log td,.log th{padding:9px 2px;border-bottom:1px solid var(--line)}
+.log th{background:var(--light)}
+.risk{color:#b75a2a}.dark .risk{color:#ffb88c}
+.cause-picker{margin:12px 0;color:var(--muted)}
+.cause-picker .choices,.challenge-options{margin:6px 0 12px;gap:6px}
+.cause-picker .choices button,.challenge-options button{padding:0 6px;flex:1;font-size:14px;min-height:40px;white-space:nowrap}
+.challenge-meter{background:var(--tint);border-radius:13px;margin:10px 0 0;padding:11px 14px}
+.challenge-meter div{display:flex;align-items:center;justify-content:space-between;color:var(--blue);font-size:14px}
+.challenge-meter i,.challenge-meter em,.reason-bar div,.reason-bar i{display:block;height:7px;border-radius:8px}
+.challenge-meter i{background:var(--paper);margin:8px 0 0}
+.challenge-meter em,.reason-bar i{background:var(--blue)}
+.insights .primary{margin:15px 0 22px}
+.insights h3{font-size:17px;margin:0 0 10px}
+.reason-bar{display:flex;align-items:center;gap:14px;font-size:14px;color:var(--mid);margin:12px 0}
+.reason-bar span{width:72px}
+.reason-bar div{background:var(--light);flex:1}
+.calendar .month{margin:4px 0 10px}
+.month-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:5px;text-align:center;font-size:14px}
+.month-grid button{border-radius:10px;background:var(--light);aspect-ratio:1;min-height:30px;max-height:49px;width:100%;font-variant-numeric:tabular-nums}
+.month-grid b,.calendar small{color:var(--muted);font-size:13px;font-weight:550}
+.month-grid b{padding-bottom:5px}
+.month-grid .level1{background:#dceaff;color:#1c4288}
+.month-grid .level2{background:#adccff;color:#183769}
+.month-grid .level3{background:#4d82db;color:white}
+.month-grid .level4{background:#2156c7;color:white}
+.month-grid .chosen{outline:2px solid var(--blue);outline-offset:1px}
+.workbench{text-align:center}
+.lab-status{font-size:15px}
+.lab-status span{font-variant-numeric:tabular-nums;font-weight:700;color:var(--blue)}
+#touchCube{width:min(100%,30dvh,275px);display:block;margin:0 auto;touch-action:none;cursor:grab}
+#labMessage{font-size:13px;margin:0;line-height:1.45;min-height:20px}
+#labMoves{font-size:15px;word-spacing:3px;overflow-wrap:anywhere;font-weight:680;color:var(--blue);border-radius:10px;background:var(--tint);padding:8px 6px;margin:8px 0 4px}
+.lab-tools{gap:6px}
+.lab-tools button{padding:0 6px;font-size:14px}
+#viewTurn[aria-pressed=true]{background:var(--blue);color:var(--paper)}
+#turnKeys,#extraKeys{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:5px;margin:8px 0 12px}
+.workbench [data-turn]{font-size:17px;min-height:42px;background:var(--light);border-radius:10px;touch-action:manipulation}
+.workbench [data-turn]:active{background:var(--blue);color:white}
+#labExtra input{background:var(--light);width:100%;min-width:0;font:inherit;padding:12px;border-radius:12px;color:var(--ink)}
+#phases{display:flex;gap:4px;margin-top:10px}
+#phases span{flex:1;background:var(--light);color:var(--muted);padding:6px 3px;border-radius:8px;font-size:13px}
+#phases .active{background:var(--tint);color:var(--blue);font-weight:740}
+#phases .passed{background:#d7f5e9;color:#116c50}
+#labResult:not(:empty){margin:12px 0}
+.workbench details{margin:14px 0;text-align:left}
+.workbench details .algorithm{margin:6px 0 12px}
+@media(max-width:390px){
+  .specials .secondary{font-size:13px}
+  .cause-picker .choices button{padding:0 3px;font-size:13px}
+  .alg-duo{gap:6px}.alg-duo>div{padding:8px 5px}
+  .lab-tools button{font-size:13px;padding:0 4px}
+}
+@media(max-width:360px){
+  .specials .icon{display:none}
+  .specials .secondary{font-size:12px}
+  .quiz .practical .secondary,.cause-picker .choices button{font-size:12px}
+  .workbench [data-turn]{min-height:37px;font-size:15px}
+  .lab-tools button{font-size:12px;padding:0 3px}
+  .alg-duo select{font-size:13px;padding:8px 3px}
+}

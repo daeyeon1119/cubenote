@@ -5,12 +5,13 @@ function today(){
   return Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())/86400000;
 }
 const intervals=[1,3,7,14,30];
-const options={rotate:false,timing:false,openSetup:false,retry:true,triggers:true};
+const options={left:false,rotate:false,timing:false,openSetup:false,retry:true,triggers:true};
 function studyDefaults(){
-  return {folders:[],session:null,reviews:{},days:{},selected:{},notes:{},custom:{},goal:10,length:10,options:{...options}};
+  return {metrics:{},cfop:[],cfopCount:0,bestRun:0,folders:[],session:null,reviews:{},days:{},selected:{},notes:{},custom:{},goal:10,length:10,options:{...options}};
 }
 function restoreStudy(v,data){
   restorePractice(v,data);
+  restoreCoach(v,data);
   const num=x=>Number.isSafeInteger(x)&&x>=0&&x<=1e12?x:0;
   const clean=(row,fields)=>Object.fromEntries(fields.map(k=>[k,num(row?.[k])]));
   for(const k in options)if(typeof data.options?.[k]==='boolean')v.options[k]=data.options[k];
@@ -50,20 +51,21 @@ function studyStatus(c){
   if(complete(c))return r?.stage===intervals.length?'완전 숙달':'암기 완료';
   return r?'암기 중':'미학습';
 }
-function markProgress(c,ok,graded=false){
+function markProgress(c,ok,graded=false,attempt=drill){
   const day=today(),id=c.id,r=state.reviews[id]??=blankReview();
   const d=state.days[day]??=blankDay();
   if(graded){
+    logPerformance(c,ok,attempt);
     r.tries++;d.tries++;
-    if(ok&&!drill.hint)d.ok++;
+    if(ok&&!attempt.hint)d.ok++;
     if(!ok){r.wrong++;r.missed=Date.now()}
-    if(drill.ms!=null){d.timed++;d.ms+=drill.ms}
-    if(drill.solve!=null){
-      d.solve+=drill.solve;d.solves++;
-      r.best=Math.min(r.best||Infinity,drill.solve);
+    if(attempt.ms!=null){d.timed++;d.ms+=attempt.ms}
+    if(ok&&!attempt.hint&&attempt.solve!=null){
+      d.solve+=attempt.solve;d.solves++;
+      r.best=Math.min(r.best||Infinity,attempt.solve);
     }
   }
-  if(ok&&graded&&drill.hint){r.helped++;r.due=day;return}
+  if(ok&&graded&&attempt.hint){r.helped++;r.due=day;return}
   if(ok){
     r.assisted=0;r.confused=0;
     if(!r.learned){d.learned++;r.learned=day}
@@ -82,7 +84,7 @@ function seconds(ms){return (ms/1000).toFixed(2)+'초'}
 function progressNote(c){
   const r=state.reviews[c.id];
   const when=r?.assisted?' · 힌트 복습':r?.due>today()?' · '+(r.due-today())+'일 뒤 복습':'';
-  return `<div class="study-note"><b>${studyStatus(c)}</b>${when}${r?.tries?' · 정답 '+(r.tries-r.wrong-(r.helped||0))+'/'+r.tries:''}${r?.best?' · 최고 '+seconds(r.best):''}</div>`;
+  return `<div class="study-note"><b>${studyStatus(c)}</b>${risk(c)==='망각 주의'?' · 망각 주의':''}${when}${r?.tries?' · 정답 '+(r.tries-r.wrong-(r.helped||0))+'/'+r.tries:''}${r?.best?' · 최고 '+seconds(r.best):''}</div>`;
 }
 const pools={miss:'미암기',all:'전체',done:'암기 완료',saved:'북마크',due:'복습 필요',wrong:'오답',select:'직접 선택'};
 function poolOf(id,list=current.cases){
@@ -128,7 +130,7 @@ function nextQuestion(){
   d.turn=d.random?Math.floor(Math.random()*4):0;
   d.shown=false;d.ms=null;d.solve=null;d.solveStart=null;
   d.elapsed=0;d.run=null;d.ready=false;d.setup=state.options.openSetup;
-  d.hint=0;d.pick=null;
+  d.hint=0;d.pick=null;d.reason='';d.lab=null;
   d.choices=c&&d.mode!=='recall'?choicesFor(c,d):[];
   rememberSession();
 }
@@ -136,24 +138,25 @@ function practiceView(){
   if(!drill)return trainingOptions();
   const {items,i,shown,score,turn,random,endless,answered=0}=drill;
   const c=items[i];
-  if(!c)return `<section class="practice"><div class="success">${icon('check',34)}</div><h2>연습을 마쳤어요</h2><p>${answered}문제 중 ${score}개 정답 · ${pct(score,answered)}%${drill.measured?'<br>평균 인식 '+seconds(drill.total/drill.measured):''}</p>${btn('end','연습으로 돌아가기','primary')}</section>`;
+  if(!c)return `<section class="practice"><div class="success">${icon('check',34)}</div><h2>${drill.target?drill.target+'개 연속 성공!':'연습을 마쳤어요'}</h2><p>${answered}문제 중 ${score}개 정답 · ${pct(score,answered)}%${drill.measured?'<br>평균 인식 '+seconds(drill.total/drill.measured):''}</p>${btn('end','연습으로 돌아가기','primary')}</section>`;
   if(drill.mode!=='recall')return recognitionView(c);
-  const prefix=turn?`<b class="auf">${unturn(turn)}</b> `:'';
+  const prefix=turn?`<b class="auf">${handText(c,unturn(turn))}</b> `:'';
   const note=state.notes[c.id];
   return `<section class="practice quiz">${quizHeader(c)}
     <div class="question" style="--turn:${turn*90}deg">${diagram(c)}</div>
     <h2>${random&&!shown?'랜덤 방향':txt(c.name)}</h2>
     ${shown?`<div class="algorithm solution">${prefix}${formula(c)}</div>
-    ${random?'<p>'+(turn?unturn(turn)+'로 기본 방향을 맞춘 뒤 실행하세요.':'기본 방향이에요. 바로 실행하세요.')+'</p>':''}
+    ${random?'<p>'+(turn?handText(c,unturn(turn))+'로 기본 방향을 맞춘 뒤 실행하세요.':'기본 방향이에요. 바로 실행하세요.')+'</p>':''}
     ${note?'<p class="my-note">'+txt(note)+'</p>':''}
     <div class="results-time">${[drill.ms!=null?'인식 '+seconds(drill.ms):'',drill.solve!=null?'실물 '+seconds(drill.solve):''].filter(Boolean).join(' · ')}</div>
     ${canPlay(c)?playButton(c,turn):''}
+    ${causePicker()}
     <div class="row grades">${btn('grade','다시 외울게요','secondary big','','no')}${btn('grade',drill.hint?'힌트로 풀었어요':'기억했어요','primary','','yes')}</div>`:
     `<p>${state.options.timing?'<span id="recognition"></span>':'그림을 보고 공식을 떠올려 보세요.'}</p>
     ${setupDetails(c,turn,drill.setup)}
     ${hintPanel(c)}
     ${btn('show','공식 확인','primary')}
-    ${btn('solve','실물 타이머 시작','secondary solve')}
+    <div class="row practical">${btn('solve','실물 타이머 시작','secondary solve')}${labButton(c)}</div>
     ${state.options.timing?'<p>세팅을 열거나 타이머를 쓰는 동안 인식 측정이 멈춰요.</p>':''}`}</section>`;
 }
 let tickHandle;
@@ -223,6 +226,7 @@ function statsView(){
       <div class="summary-stats">${[['정답률',sum('tries')?pct(sum('ok'),sum('tries'))+'%':'—'],['평균 인식',sum('timed')?seconds(sum('ms')/sum('timed')):'—'],['평균 실물',sum('solves')?seconds(sum('solve')/sum('solves')):'—']].map(([k,v])=>`<div>${k}<b>${v}</b></div>`).join('')}</div>
       <p>채점한 문제 기준이며 재도전도 포함해요.</p>
     </section>
+    ${analyticsBlock()}
     <section class="practice"><h2>자주 틀린 케이스 <span>TOP 10</span></h2>
       ${top.length?rankedCases(top,'wrong'):'<p>틀린 문제는 여기에 쌓여요.</p>'}
     </section>
@@ -249,7 +253,7 @@ function highlight(s){
     a=>`<span class="moves trigger ${a.includes('F')?'accent':''}">${a}</span>`);
 }
 function caseExtras(c){
-  return progressNote(c)+`<div class="row case-actions">${btn('edit',icon('book',16)+'메모 · 내 공식','secondary')}${c.parent.cases.length>1?btn('compare',icon('grid',16)+'비교','secondary'):''}${btn('selectOne',selectedCase(c)?'선택됨':'선택','secondary '+(selectedCase(c)?'selected-chip':''),'연습 케이스 선택',c.id,`aria-pressed="${selectedCase(c)}"`)}</div>`;
+  return progressNote(c)+`<div class="row extra-info">${btn('record',icon('stats',16)+(mastery(c)===null?'학습 기록':'숙련도 '+mastery(c)+'점'),'textlink')}${labButton(c)}</div><div class="row case-actions">${btn('edit',icon('book',16)+'메모 · 내 공식','secondary')}${c.parent.cases.length>1?btn('compare',icon('grid',16)+'비교','secondary'):''}${btn('selectOne',selectedCase(c)?'선택됨':'선택','secondary '+(selectedCase(c)?'selected-chip':''),'연습 케이스 선택',c.id,`aria-pressed="${selectedCase(c)}"`)}</div>`;
 }
 function editCase(){
   const c=subject;panel='edit';
@@ -262,6 +266,9 @@ function editCase(){
 }
 function saveCase(){
   const id=subject.id,custom=$('#customAlg').value.trim(),note=$('#myNote').value.trim();
+  if(custom!==(state.custom[id]||'')&&state.metrics[id]){
+    delete state.metrics[id].records['L-1'];delete state.metrics[id].records['R-1'];
+  }
   if(note)state.notes[id]=note;else delete state.notes[id];
   if(custom){
     if(custom!==state.custom[id])state.picks[id]=-1;

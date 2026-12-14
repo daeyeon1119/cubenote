@@ -1,7 +1,7 @@
 'use strict';
 const CACHE='cubenote-pages-shell-v1';
 const root=self.registration.scope;
-const shell=['./','index.html','logo.svg','cube.svg','style.css','practice.js','study.js','cube.js','app.js','pwa.js','pretendard.woff2',
+const shell=['./','index.html','logo.svg','cube.svg','style.css','practice.js','study.js','cube.js','coach.js','lab.js','app.js','pwa.js','pretendard.woff2',
   'manifest.webmanifest','icon-192.png','icon-512.png','library.json'];
 const urls=new Set(shell.map(file=>new URL(file,root).href));
 self.addEventListener('install',event=>{

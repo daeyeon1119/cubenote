@@ -17,7 +17,7 @@ function expandedNotation(source){
     source.slice(0,split).replace(pattern,'').split(' ').filter(Boolean).every(x=>moves.includes(x))?moves:source;
 }
 function readMoves(source,n,mirror=false){
-  const s=expandedNotation(source).replace(/[’′]/g,"'").replace(/[()\s]/g,' ');
+  const s=expandedNotation(source.trim()).replace(/[’′]/g,"'").replace(/[()\s]/g,' ');
   const moves=[];
   for(let i=0;i<s.length;){
     if(s[i]===' '){i++;continue}
@@ -73,7 +73,17 @@ function setupFaces(n,moves){
   for(let i=moves.length-1;i>=0;i--)applyMove(faces,moves[i],-1);
   return faces;
 }
-function paintCube(canvas,n,faces,yaw,pitch,move=null,amount=0){
+// Mark whole pieces once, before playback. As a layer turns, each sticker carries
+// its display color with it. The actual puzzle colors stay available for grading.
+function playerColors(faces,mode){
+  const yellow='#ffdd36';
+  const pieces=new Set(faces.filter(f=>f.color===yellow).map(f=>f.p.join()));
+  for(const f of faces){
+    const dim=pieces.has(f.p.join())&&(mode==='F2L'||mode==='OLL'&&f.color!==yellow);
+    f.displayColor=dim?'#a4adba':f.color;
+  }
+}
+function paintCube(canvas,n,faces,yaw,pitch,move=null,amount=0,hits=null){
   const ctx=canvas.getContext('2d'),size=canvas.width,scale=size/(n*1.93),polygons=[];
   const project=p=>rotatePoint(rotatePoint(p,1,yaw),0,pitch);
   const angle=move?move.quarter*amount*Math.PI/2:0;
@@ -87,7 +97,7 @@ function paintCube(canvas,n,faces,yaw,pitch,move=null,amount=0){
       q[(axis+1)%3]+=i*0.5;q[(axis+2)%3]+=j*0.5;
       return transform(q);
     });
-    polygons.push({points,color,z:points.reduce((v,q)=>v+q[2],0)/4});
+    polygons.push({points,color,p,normal,z:points.reduce((v,q)=>v+q[2],0)/4});
   }
   // Cover the two cut faces exposed while a layer is turning.
   if(move){
@@ -101,9 +111,11 @@ function paintCube(canvas,n,faces,yaw,pitch,move=null,amount=0){
       }
     }
   }
-  for(const {p,normal,color} of faces)surface(p,normal,color);
+  for(const {p,normal,color,displayColor} of faces)surface(p,normal,displayColor||color);
   ctx.clearRect(0,0,size,size);ctx.lineJoin='round';ctx.strokeStyle='#172235';ctx.lineWidth=scale*0.075;
-  for(const {points,color} of polygons.sort((a,b)=>a.z-b.z)){
+  if(hits)hits.length=0;
+  for(const {points,color,p,normal} of polygons.sort((a,b)=>a.z-b.z)){
+    if(hits)hits.push({p,normal,points:points.map(([x,y])=>[size/2+x*scale,size/2-y*scale])});
     ctx.beginPath();
     points.forEach(([x,y],i)=>ctx[i?'lineTo':'moveTo'](size/2+x*scale,size/2-y*scale));
     ctx.closePath();ctx.fillStyle=color;ctx.fill();ctx.stroke();
@@ -129,12 +141,15 @@ function openPlayer(c){
   const n=Number(c.parent.p[0]),turn=playerFromDetail?0:drill.turn,prefix=unturn(turn)+' ';
   const source=prefix+mainAlg(c);
   const setup=c.s&&!c.pic.startsWith('cases/')?c.s+' '+auf[turn]:'';
-  let mirrored=false,moves,faces,at=0,yaw=-0.58,pitch=0.53,drag,auto=false,frame,progress=0;
+  const focusMode=({F2L:'F2L',AdvancedF2L:'F2L',OLL:'OLL'})[c.parent.id];
+  let focusColors=!!focusMode;
+  let mirrored=useLeft(c),moves,faces,at=0,yaw=-0.58,pitch=0.53,drag,auto=false,frame,progress=0;
   sheet(txt(c.name)+' · 3D 재생',`<div class="viewer">
-    <div class="row"><button id="mirror" class="secondary" aria-pressed="false">미러</button>
+    <div class="row"><button id="mirror" class="secondary" aria-pressed="${mirrored}">미러</button>
     <button class="textlink" id="recenter">시점 초기화</button><select id="tempo" aria-label="속도"><option value=".5">0.5배</option><option value="1" selected>1배</option><option value="2">2배</option></select></div>
     <canvas width="640" height="640" aria-label="드래그로 큐브를 돌려 볼 수 있어요"></canvas>
     <div class="row playback"><button id="rewind" aria-label="처음으로">${icon('redo')}</button><button id="prev" aria-label="이전 동작">${icon('back')}</button><button id="auto" class="primary">재생</button><button id="next" aria-label="다음 동작">${icon('right')}</button><b id="at"></b></div>
+    ${focusMode?'<button class="textlink" id="playerColors" aria-pressed="true">전체 색상 보기</button>':''}
     <div class="algorithm" id="sequence"></div>
     <p id="tip"></p><p id="origin"></p><p>큐브를 드래그하면 시점이 바뀌어요. 미러는 좌우 반전한 케이스의 풀이예요.</p></div>`);
   const canvas=$('.viewer canvas');
@@ -163,6 +178,7 @@ function openPlayer(c){
       faces=setupFaces(n,moves);
       $('#origin').textContent='대표 공식을 거꾸로 적용해 시작 모양을 만들어요.';
     }
+    if(focusMode)playerColors(faces,focusColors?focusMode:'');
     refresh();
   }
   function animate(){
@@ -183,6 +199,12 @@ function openPlayer(c){
     frame=requestAnimationFrame(run);
   }
   $('#mirror').onclick=e=>{mirrored=!mirrored;e.currentTarget.setAttribute('aria-pressed',mirrored);start()};
+  if(focusMode)$('#playerColors').onclick=e=>{
+    focusColors=!focusColors;
+    e.currentTarget.setAttribute('aria-pressed',focusColors);
+    e.currentTarget.textContent=focusColors?'전체 색상 보기':focusMode+' 색상으로 돌아가기';
+    playerColors(faces,focusColors?focusMode:'');draw();
+  };
   $('#rewind').onclick=start;
   $('#auto').onclick=()=>{if(auto){pause();refresh()}else{if(at===moves.length)start();animate()}};
   $('#prev').onclick=()=>{pause();progress=0;applyMove(faces,moves[--at],-1);refresh()};
