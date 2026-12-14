@@ -158,6 +158,57 @@ const SolveCore=(()=>{
     }
     return out;
   }
+  // Match short prefixes to reversed suffixes of a missing outer-turn run.
+  // Outer moves leave the centers fixed, so the other recorded moves determine
+  // the final rotation. A fingerprint only indexes candidates; verify all 54.
+  let halves;
+  function missingTurns(start,path){
+    const inverseMap=p=>{const inv=[];p.forEach((j,i)=>inv[j]=i);return inv};
+    const probes=[0,2,6,8,9,11,15,17];
+    const key=(a,b=identity)=>{
+      let hash=0;for(const i of probes)hash=54*hash+a[b[i]];
+      return hash;
+    };
+    if(!halves){
+      const first=outer.map(m=>[m]);
+      const second=first.flatMap(([m])=>outer.filter(n=>n[0]!==m[0]).map(n=>[m,n]));
+      halves=[first,second].map(paths=>{
+        const buckets=new Map(),rows=[];
+        for(const words of paths){
+          const p=run(identity,words),id=key(p);
+          if(!buckets.has(id))buckets.set(id,[]);
+          const entry={words,p,reverse:inverseMap(p)};
+          buckets.get(id).push(entry);rows.push(entry);
+        }
+        return {buckets,rows};
+      });
+    }
+    const targets=[],back=Array(path.length+1);back[path.length]=identity;
+    for(let i=path.length-1;i>=0;i--)back[i]=compose(back[i+1],inverseMap(perm(path[i])));
+    const end=run(start,path),result=orientations.find(o=>o.p[U]===end[U]&&o.p[F]===end[F]).p;
+    let before=start;
+    for(let i=0;i<=path.length;i++){
+      targets.push(compose(compose(inverseMap(before),result),back[i]));
+      if(path[i])before=compose(before,perm(path[i]));
+    }
+    const out=[];
+    for(let n=2;n<=4&&path.length+n<=500;n++){
+      const left=halves[Math.floor(n/2)-1],right=halves[Math.ceil(n/2)-1];
+      for(let i=0;i<targets.length;i++){
+        const need=targets[i];
+        for(const a of left.rows){
+          const options=right.buckets.get(key(need,a.reverse));
+          if(!options)continue;
+          for(const b of options){
+            if(a.words.at(-1)[0]===b.words[0][0])continue;
+            if(a.p.every((j,k)=>b.p[j]===need[k]))out.push({i,word:a.words.concat(b.words).join(' '),take:0});
+          }
+        }
+      }
+      if(out.length)break;
+    }
+    return out;
+  }
   function trace(start,path){
     let raw=start,stage=0;
     const ends=[],states=[],frames=[start];
@@ -326,7 +377,7 @@ const SolveCore=(()=>{
     }
     return result;
   }
-  return {base,identity,outer,rotations,orientation,orientations,colors,opposite,scheme,perm,run,faces,stickers,compose,align,face,norm,isRot,metric,fromScramble,scramble,trace,level,solve,stageNames,centers,lastLayer,inverse,observable,repairs,finishedPairs,poses,solvedPoses,crossFrame};
+  return {base,identity,outer,rotations,orientation,orientations,colors,opposite,scheme,perm,run,faces,stickers,compose,align,face,norm,isRot,metric,fromScramble,scramble,trace,level,solve,stageNames,centers,lastLayer,inverse,observable,repairs,finishedPairs,poses,solvedPoses,crossFrame,missingTurns};
 })();
 if(typeof WorkerGlobalScope!=='undefined'&&self instanceof WorkerGlobalScope){
   self.onmessage=({data})=>{

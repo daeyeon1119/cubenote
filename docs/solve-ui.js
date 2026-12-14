@@ -11,7 +11,7 @@ const SolveUI=(()=>{
   const clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
   const defaults=()=>({scr:C.scramble().join(' '),bottom:'w',front:'g',auto:true,cross:'',events:[],splits:[],from:0,to:0,seconds:0,step:0,active:[0,1,2],points:null,anchors:[],track:true,mirror:false,replay:0,confirmed:false});
   const serialize=()=>({scr:x.scr,bottom:x.bottom,front:x.front,auto:x.auto,cross:x.cross,from:x.from,to:x.to,seconds:x.seconds,splits:x.splits.slice(),
-    events:x.events.map(({m,t,q})=>[m,t,!!q])});
+    events:x.events.map(({m,t,q,gap})=>[m,t,!!q,!!gap])});
   function decode(v){
     if(!v||typeof v.scr!=='string'||!Object.hasOwn(labels,v.bottom)||!Object.hasOwn(labels,v.front)||!Array.isArray(v.events)||v.events.length>500)return null;
     try{
@@ -22,7 +22,7 @@ const SolveUI=(()=>{
       const events=v.events.map(row=>{
         const word=C.norm(String(row[0]));
         if(word.length!==1)throw Error();
-        return {m:word[0],t:n(row[1]),q:row[2]===true};
+        return {m:word[0],t:n(row[1]),q:row[2]===true,gap:row[3]===true};
       });
       const from=n(v.from),to=n(v.to),splits=Array.isArray(v.splits)?v.splits.slice(0,7):[];
       if(splits.some((t,i)=>!Number.isFinite(t)||t<(i?splits[i-1]:from)||t>to))splits.length=0;
@@ -39,7 +39,7 @@ const SolveUI=(()=>{
       if(!valid||(!valid.events.length&&valid.splits.length!==7))continue;
       const start=C.fromScramble(C.norm(valid.scr),valid.bottom,valid.front);
       if(valid.events.length&&!C.trace(start,seq(valid.events)).complete)continue;
-      v.solves.push({...valid,events:valid.events.map(e=>[e.m,e.t,e.q]),
+      v.solves.push({...valid,events:valid.events.map(e=>[e.m,e.t,e.q,!!e.gap]),
         stamp:validCount(row.stamp),loss:(Array.isArray(row.loss)?row.loss:[]).slice(0,7).map(validCount),
         ids:(Array.isArray(row.ids)?row.ids:[]).filter(id=>['OLL','PLL'].includes(byId.get(id)?.parent.id)).slice(0,2)});
     }
@@ -53,6 +53,7 @@ const SolveUI=(()=>{
     try{localStorage.setItem('cubenote-analysis',JSON.stringify(serialize()))}catch{}
   }
   function leave(){
+    SolveCapture.close();
     stopReplay();
     if(busy)cancelScan();
     video?.pause();
@@ -60,7 +61,7 @@ const SolveUI=(()=>{
   }
   function forget(){
     if(x){leave();clearReport()}
-    if(video){video.onerror=null;URL.revokeObjectURL(video.src);video.removeAttribute('src');video.load();video=null}
+    if(video)closeVideo();
     x=defaults();keep();
   }
   function options(which){
@@ -99,33 +100,35 @@ const SolveUI=(()=>{
       <section class="sa-card">
         <div class="row"><h2>풀이 영상</h2><small class="sa-badge">기기 내 분석 · 베타</small></div>
         <p>미리보기 전에 촬영을 켜세요. 윗면·앞면·오른쪽 면이 잘 보이게 찍고, 다 푼 뒤 첫 회전 직전을 시작으로 지정하세요.</p>
-        <div class="sa-pair">${button('capture',icon('camera',18)+'촬영','primary')}${button('file',icon('load',17)+'영상 불러오기','secondary big')}</div>
+        <div class="sa-pair">${button('capture',icon('camera',18)+(SolveCapture.available()?'앱에서 촬영':'촬영'),'primary')}${button('file',icon('load',17)+'영상 불러오기','secondary big')}</div>
         <input type="file" accept="video/*" id="sa-camera" capture="environment" hidden>
         <input type="file" accept="video/*" id="sa-file" hidden>
-        <p class="sa-tiny">영상은 외부로 전송하거나 기록에 저장하지 않아요.</p>
+        <div class="row"><small>기기에서만 분석 · 영상 저장 안 함</small>${SolveCapture.available()?button('native','기본 카메라','textlink'):''}</div>
+        <div id="sa-loadState" role="status"></div>
         <div id="sa-media" hidden>
           <div class="row"><small id="sa-info"></small>${button('remove','영상 닫기','textlink')}</div>
           <div class="sa-stage"><div id="sa-player"></div><canvas id="sa-grid"></canvas></div>
           <div class="row sa-controls">${button('backFrame','−','secondary','aria-label="이전 프레임"')}${button('play','재생','secondary','id="sa-play"')}${button('nextFrame','+','secondary','aria-label="다음 프레임"')}<b id="sa-now">0.00초</b><select id="sa-rate" aria-label="재생 속도"><option value=".25">¼배</option><option value=".5">½배</option><option value="1" selected>1배</option></select></div>
           <input id="sa-scrub" type="range" min="0" step=".001" value="0" aria-label="영상 위치">
+          <p class="sa-tiny">첫 회전 직전까지 이동해 시작을 누르세요. 마지막 회전 직후에 끝을 누르세요.</p>
           <div class="sa-pair">${button('from','','secondary','id="sa-from"')}${button('to','','secondary','id="sa-to"')}</div>
+          <div class="row"><p id="sa-signal"></p>${button('locate','영역 찾기','textlink')}</div>
+          <div id="sa-process">${button('scan','회전 분석','primary')}${button('continue','여기부터 다시','secondary')}</div>
+          <div id="sa-scanState" role="status"></div>
+          <details class="sa-adjust" id="sa-align"><summary>면 선택 · 위치 조정 · 촬영 속도</summary>
+          <p>파란 점을 각 면의 모서리에 맞추세요. 보이지 않는 면은 끄세요.</p>
+          <div class="sa-pair sa-faces" id="sa-faces"></div>
+          <div class="sa-pair"><label><input type="checkbox" id="sa-track" ${x.track?'checked':''}>위치 자동 추적</label>
+          <label><input type="checkbox" id="sa-mirror" ${x.mirror?'checked':''}>영상 좌우 반전</label></div>
+          <div class="sa-pair">${button('anchor','현재 위치 저장')}${button('resetGrid','영역 초기화')}</div>
+          <p>큐브가 많이 움직이면 다른 시점에도 위치를 저장하세요. 두 지점부터는 저장한 위치를 연결해요.</p>
+          <label>영상 촬영 속도<select id="sa-speed">${[30,60,120].map(n=>`<option value="${n}" ${(x.fps||60)===n?'selected':''}>${n} fps</option>`).join('')}</select></label>
+          </details>
           <details class="sa-adjust" id="sa-markers"><summary>영상 보면서 단계별 시간 찍기</summary>
             <div id="sa-splits"></div>
             <p>첫 회전 직전을 시작으로 지정하고, 각 단계를 끝낼 때 눌러 주세요. 건너뛴 단계는 같은 시각을 한 번 더 찍으세요. 시작이나 끝을 바꾸면 초기화돼요.</p>
           </details>
           ${button('add','이 시점에 회전 입력','secondary sa-wide')}
-          <details class="sa-adjust" open><summary>인식 영역 맞추기</summary>
-          <p>첫 회전 직전으로 이동해 시작을 지정하세요. 파란 점을 끌어 각 면의 모서리에 맞추세요. 보이지 않는 면은 끄세요.</p>
-          <div class="sa-pair sa-faces" id="sa-faces"></div>
-          <div class="sa-pair"><label><input type="checkbox" id="sa-track" ${x.track?'checked':''}>위치 자동 추적</label>
-          <label><input type="checkbox" id="sa-mirror" ${x.mirror?'checked':''}>영상 좌우 반전</label></div>
-          <div class="sa-pair">${button('anchor','현재 위치 저장')}${button('resetGrid','영역 초기화')}</div>
-          <p id="sa-signal"></p>
-          <p>큐브가 많이 움직이면 다른 시점에도 위치를 저장하세요. 두 지점부터는 자동 추적 대신 저장한 위치를 연결해요. 한 면만 보이면 뒤쪽 회전은 알 수 없어 수동 확인이 필요해요.</p>
-          <label>영상 촬영 속도<select id="sa-speed">${[30,60,120].map(n=>`<option value="${n}" ${(x.fps||60)===n?'selected':''}>${n} fps</option>`).join('')}</select></label>
-          </details>
-          <div id="sa-process"><div class="sa-pair">${button('scan','회전 분석','primary')}${button('continue','여기부터 다시','secondary')}</div></div>
-          <div id="sa-scanState" role="status"></div>
         </div>
       </section>
       <section class="sa-card" id="sa-log">
@@ -163,7 +166,7 @@ const SolveUI=(()=>{
     };
     q('front').onchange=e=>{x.auto=false;x.front=e.target.value;resetBasis()};
     for(const k of ['file','camera'])q(k).onchange=e=>{
-      const file=e.target.files[0];e.target.value='';if(file)attach(file);
+      const file=e.target.files[0];if(file)attach(file);
     };
     q('duration').onchange=e=>{x.seconds=clamp(Number(e.target.value)||0,0,86400);e.target.value=x.seconds||'';keep();clearReport()};
     showBasis();refreshLog();
@@ -185,25 +188,63 @@ const SolveUI=(()=>{
     }
     showBasis();refreshLog();keep();
   }
-  function attach(file){
+  function mediaMessage(message){
+    el('loadState',message?`<p class="sa-check">${txt(message)}</p>`:'');
+    if(message)q('loadState')?.scrollIntoView({block:'nearest'});
+  }
+  async function attach(file){
     if(busy)cancelScan();
     if(video)closeVideo();
+    if(!file.size)return mediaMessage('카메라에서 빈 파일이 전달됐어요. 갤러리에서 영상을 선택하세요.');
+    el('loadState','영상 여는 중…');
     const v=video=document.createElement('video');
-    v.muted=true;v.playsInline=true;v.preload='auto';
-    v.onerror=()=>{if(video===v)toast('영상을 열 수 없어요. MP4 또는 WebM을 확인하세요.')};
+    v.muted=true;v.defaultMuted=true;v.playsInline=true;v.preload='auto';
+    v.setAttribute('playsinline','');v.setAttribute('muted','');
+    q('player').replaceChildren(v);
+    const timeout=setTimeout(()=>{
+      if(video===v&&!v.readyState)mediaMessage('영상을 열지 못했어요. 갤러리에서 선택하거나 앱에서 촬영을 이용해 주세요.');
+    },12000);
+    v.onerror=()=>{
+      clearTimeout(timeout);if(video!==v)return;
+      const code=v.error?.code;
+      mediaMessage(code===3||code===4?'이 영상을 해독할 수 없어요. 앱에서 촬영하거나 H.264 MP4로 저장한 영상을 선택하세요.':'영상 파일을 읽지 못했어요. 갤러리에서 직접 선택하거나 앱에서 촬영을 이용하세요.');
+    };
     v.onloadedmetadata=()=>{
       if(video!==v||!q('media'))return;
+      clearTimeout(timeout);
       if(v.duration===Infinity&&!v.dataset.checked){
         v.dataset.checked='1';
         v.addEventListener('seeked',()=>{v.currentTime=0;v.onloadedmetadata()},{once:true});
         v.currentTime=1e8;return;
       }
-      if(!Number.isFinite(v.duration)||v.duration<=0){toast('영상 길이를 읽을 수 없어요.');return}
-      x.from=0;x.to=v.duration;x.diagnostics=null;x.splits=[];x.seconds=0;x.points=null;x.anchors=[];x.mirror=false;
-      q('duration').value='';q('mirror').checked=false;bindVideo();invalidate();
-      q('media').scrollIntoView({block:'start'});
+      if(!Number.isFinite(v.duration)||v.duration<=0){mediaMessage('영상 길이를 읽을 수 없어요. 앱에서 촬영하거나 다른 파일을 선택하세요.');return}
+      openVideo(v);
     };
-    v.src=URL.createObjectURL(file);
+    // A native capture may return a temporary file handle. Buffer short clips
+    // before the system file picker releases it. Keep large files streaming.
+    let src=file;
+    if(file.size<=48*1024*1024){
+      try{src=new Blob([await file.arrayBuffer()],{type:file.type||'video/mp4'})}catch{}
+    }
+    if(video!==v)return;
+    v.src=URL.createObjectURL(src);v.load();
+  }
+  async function useClip(clip){
+    if(video)closeVideo();
+    const v=video=SolveCapture.framePlayer(clip);
+    v.onerror=()=>{if(video===v)mediaMessage('녹화한 장면을 읽지 못했어요. 기본 카메라로 촬영해 주세요.')};
+    try{
+      await v.seek(0);
+      if(video===v&&q('media'))openVideo(v);
+    }catch{v.onerror?.()}
+  }
+  function openVideo(v){
+    x.from=0;x.to=v.duration;x.diagnostics=null;x.splits=[];x.seconds=0;x.points=null;x.anchors=[];x.mirror=false;
+    x.active=[0,1,2];x.fps=v.clip?30:60;
+    q('duration').value='';q('mirror').checked=false;q('speed').value=x.fps;
+    el('scanState','');mediaMessage(v.clip?.full?'녹화 한도에 도달해 지금까지의 장면을 불러왔어요.':'');
+    bindVideo();invalidate();
+    q('media').scrollIntoView({block:'start'});
   }
   function grab(){
     const w=video.videoWidth,h=video.videoHeight;
@@ -275,7 +316,8 @@ const SolveUI=(()=>{
   function bindVideo(){
     const v=video,overlay=q('grid');
     q('media').hidden=false;q('player').replaceChildren(v);v.style.transform=x.mirror?'scaleX(-1)':'';
-    q('info').textContent=v.videoWidth+' × '+v.videoHeight+' · '+sec(v.duration);
+    q('info').textContent=(v.clip?v.frames.length+'프레임':v.videoWidth+' × '+v.videoHeight)+' · '+sec(v.duration);
+    q('align').open=!v.clip;q('speed').parentElement.hidden=!!v.clip;
     const w=overlay.width=800,h=overlay.height=Math.round(800*v.videoHeight/v.videoWidth);
     overlay.parentElement.style.setProperty('--aspect',v.videoWidth/v.videoHeight);
     x.points??=V.initial(w,h);rangeLabels();faceButtons();
@@ -307,6 +349,7 @@ const SolveUI=(()=>{
   }
 
   function seek(v,t){
+    if(v.clip)return v.seek(t);
     return new Promise((resolve,reject)=>{
       if(!v.seeking&&Math.abs(v.currentTime-t)<.001&&v.readyState>=2)return resolve();
       const timer=setTimeout(()=>{v.removeEventListener('seeked',onseek);reject(Error('영상 위치를 읽지 못했어요.'))},8000);
@@ -338,9 +381,13 @@ const SolveUI=(()=>{
       const prefix=resume?x.events.filter(e=>e.t<=at):[];
       await seek(v,at);
       if(id!==scanId)return;
-      const corners=pointsAt(at),first=grab();if(!first)throw Error('영상을 읽지 못했어요.');
-      const initialGrid=V.grid(corners,x.active);
-      const pose=x.auto&&!prefix.length?V.identify(first,initialGrid,poseList()):cameraPose();
+      const first=grab();if(!first)throw Error('영상을 읽지 못했어요.');
+      let initialGrid=V.grid(pointsAt(at),x.active);
+      let pose=x.auto&&!prefix.length?V.identify(first,initialGrid,poseList()):cameraPose();
+      if(!pose&&x.active.length===3&&!x.anchors.length){
+        const fit=V.locate(first,poseList());
+        if(fit){x.points=fit.points;pose=fit.pose;initialGrid=V.grid(x.points,x.active)}
+      }
       if(!pose)throw Error('시작 자세가 모호해요. 첫 회전 직전으로 시작점을 옮겨 보세요. 필요한 경우 촬영 후 직접 설정할 수 있어요.');
       const init=C.run(pose.state,seq(prefix)),color=pose.palette,expected=C.faces(init,color);
       const model=V.modelFor(first,initialGrid,expected);
@@ -363,8 +410,26 @@ const SolveUI=(()=>{
         }
       };
       consume(at);
-      v.playbackRate=Math.min(1,30/(x.fps||60));
-      await new Promise((resolve,reject)=>{
+      const readFrames=async()=>{
+        const dt=1/Math.min(30,x.fps||30);
+        const times=v.frames?v.frames.map(f=>f.t):null;
+        let k=0,yieldAt=performance.now();
+        while(id===scanId&&beam.output().events.length<500){
+          const t=times?times[k++]:at+(++k)*dt;
+          if(t===undefined||t>x.to+.0001)break;
+          if(t<=last+.003)continue;
+          await seek(v,t);
+          if(id!==scanId)return;
+          consume(t);
+          if(performance.now()-yieldAt>60){
+            await new Promise(resolve=>setTimeout(resolve,0));yieldAt=performance.now();
+          }
+        }
+      };
+      if(v.clip)await readFrames();
+      else try{
+        v.playbackRate=Math.min(1,30/(x.fps||60));
+        await new Promise((resolve,reject)=>{
         let cb=0,timer=0,finished=false;
         const done=()=>{
           if(finished)return;finished=true;
@@ -387,17 +452,24 @@ const SolveUI=(()=>{
           checkpoint=v.currentTime;
         },10000);
         v.play().then(()=>loop()).catch(e=>{reject(e);done()});
-      });
+        });
+        if(frames<2&&id===scanId)await readFrames();
+      }catch(e){
+        if(id!==scanId)return;
+        if(v.error||v.readyState<1)throw Error('영상 해독이 중단됐어요. 앱에서 직접 촬영하거나 다른 영상을 선택하세요.');
+        el('scanState','연속 재생이 어려워 장면을 하나씩 읽고 있어요.');
+        await readFrames();
+      }
       if(id!==scanId)return;
       const out=beam.output(),found=out.events.length-prefix.length;
-      if(!found||out.accepted<2)throw Error('신뢰할 수 있는 회전을 찾지 못했어요. 시작 자세와 인식 영역을 확인하거나 직접 입력하세요.');
+      if(found<=0||out.accepted<2)throw Error('신뢰할 수 있는 회전을 찾지 못했어요. 시작 자세와 인식 영역을 확인하거나 직접 입력하세요.');
       snapshot();x.bottom=pose.bottom;x.front=pose.front;x.events=out.events;x.step=x.events.length;x.seconds=Number((x.to-x.from).toFixed(3));
       q('duration').value=x.seconds;
       x.diagnostics={samples:out.samples,poor:out.poor,missing:out.missing,weak:x.active.length===1||out.poor>out.samples*.35};
       if(x.diagnostics.weak)q('markers').open=true;
       invalidate();el('scanState',`${frames}프레임 검사 · ${out.poor}프레임 판독 보류 · ${found}개 회전 추정`);
       q('log').scrollIntoView({block:'start'});
-    }catch(e){if(id===scanId){q('scanState').textContent=e.message||'영상을 분석하지 못했어요.';q('scanState').insertAdjacentHTML('beforeend',button('adjust','시작 자세 확인','textlink'))}}
+    }catch(e){if(id===scanId){q('align').open=true;q('scanState').textContent=e.message||'영상을 분석하지 못했어요.';q('scanState').insertAdjacentHTML('beforeend',button('adjust','시작 자세 확인','textlink'));q('scanState').scrollIntoView({block:'nearest'})}}
     finally{if(id===scanId){job=null;v.pause();v.playbackRate=Number(q('rate').value);lockScan(false);drawGrid()}}
   }
   function snapshot(){
@@ -416,10 +488,11 @@ const SolveUI=(()=>{
   }
   function refreshLog(){
     if(!q('log'))return;
-    const n=x.events.length,uncertain=x.events.filter(e=>e.q).length;
+    const n=x.events.length,uncertain=x.events.filter(e=>e.q).length,bridged=x.events.filter(e=>e.gap).length;
     el('review',n?`<div class="sa-mini"><canvas width="256" height="256" id="sa-mini"></canvas><div><strong id="sa-stepTitle"></strong><input type="range" id="sa-step" min="0" max="${n}" value="${x.step}" aria-label="회전 탐색">
       <p>기호를 누르면 영상과 대조하고 수정할 수 있어요.</p></div></div>
-      <div class="sa-chips" id="sa-moves">${x.events.map((e,i)=>button('move',txt(e.m)+(e.q?' ?':''),e.q?'flagged':'',`data-val="${i}" aria-label="${i+1}번째 ${txt(e.m)} 수정"`)).join('')}</div>
+      ${bridged?`<p class="sa-coach">가림 전후의 색을 비교해 <b>${bridged}개 회전</b>을 역추적했어요. ↔ 표시의 순서와 시각은 추정값이에요. 영상을 보며 확인하세요.</p>`:''}
+      <div class="sa-chips" id="sa-moves">${x.events.map((e,i)=>button('move',txt(e.m)+(e.gap?' ↔':e.q?' ?':''),e.q?'flagged':'',`data-val="${i}" aria-label="${i+1}번째 ${e.gap?'역추적 ':''}${txt(e.m)} 수정"`)).join('')}</div>
       ${uncertain?button('unsure','확인할 회전 '+uncertain+'개 · 다음 위치','textlink'):''}
       ${x.diagnostics?.missing.length?button('gaps','판독 보류 구간 확인','textlink'):''}`:'<p>영상을 분석하거나 직접 회전 기호를 입력하세요. 기록이 없어도 위에서 추천 풀이를 볼 수 있어요.</p>');
     if(n){
@@ -433,11 +506,19 @@ const SolveUI=(()=>{
     q('compare').disabled=!complete;
     el('validation',!n?'':`<p class="sa-check ${complete?'ok':''}">${complete?'여섯 면 완성 · 실제 회전 순서와 일치하는지 확인하세요.':'복원 결과가 완성 상태에 도달하지 않았어요. 빠진 회전이나 방향을 수정하세요.'}</p>`);
     if(n&&!complete){
+      q('validation').insertAdjacentHTML('beforeend',button('lookBack','빠진 2~4회전 역추적','secondary sa-wide'));
       x.fixes=C.repairs(start(),seq(x.events)).sort((a,b)=>Number(!!x.events[b.i]?.q)-Number(!!x.events[a.i]?.q)).slice(0,6);
       if(x.fixes.length)q('validation').insertAdjacentHTML('beforeend',`<details class="sa-fixes"><summary>한 번 수정해 완성되는 후보 ${x.fixes.length}개</summary>
         <p>실제 회전과 다를 수 있어요. 영상으로 확인한 후보만 적용하세요.</p>
         ${x.fixes.map(({i,take,word},k)=>button('fix',txt((i+1)+'번째 · '+(take?x.events[i].m+' → '+(word||'삭제'):word+' 삽입')),'secondary sa-wide',`data-val="${k}"`)).join('')}</details>`);
     }
+  }
+  function lookBack(){
+    const span=i=>(x.events[i]?.t??x.to)-(x.events[i-1]?.t??x.from);
+    x.missing=C.missingTurns(start(),seq(x.events)).sort((a,b)=>span(b.i)-span(a.i)).slice(0,8);
+    modal('빠진 회전 역추적',x.missing.length?`<p>완성 상태에서 거꾸로 계산했어요. 실제 풀이와 같은지 확인한 뒤 적용하세요. 후보를 누르면 해당 시점이 열려요.</p>
+      ${x.missing.map(({i,word},k)=>button('useMissing',txt((i?i+'번째 뒤':'첫 회전 앞')+' · '+word),'secondary sa-wide',`data-val="${k}"`)).join('')}`:
+      '<p>연속으로 빠진 바깥 면 2~4회전을 넣어 완성되는 경로가 없어요. 시작 자세와 물음표 표시를 확인하거나 영상에서 회전이 어긋나기 직전으로 이동해 여기부터 다시를 눌러 주세요.</p>');
   }
   function jump(i){
     x.step=i;previewStep();
@@ -458,13 +539,14 @@ const SolveUI=(()=>{
       <div class="sa-framestep">${button('earlier','−1프레임')}<b id="sa-cutTime"></b>${button('later','+1프레임')}</div>
       <input type="range" id="sa-trim" aria-label="영상 대조" min="${Math.max(0,moment-1.5)}" max="${Math.min(video.duration,moment+1.5)}" step=".001" value="${moment}">`:''}
       ${proposed?`<p>수정 후보 · ${txt(proposed.word||'삭제')} ${proposed.word?'기호와 시각을 확인하세요.':'실제 회전이 없었다면 삭제를 누르세요.'}</p>`:''}
+      ${old?.gap?'<p>가림 전후의 스티커 상태로 추정한 회전입니다. 영상에서 앞뒤 시점을 확인하세요.</p>':''}
       <label>회전 기호<input id="sa-token" value="${txt(proposed?.word||old?.m||'')}" autocapitalize="off" spellcheck="false" placeholder="R U R'"></label>
       <div class="sa-keys">${C.outer.map(m=>button('key',txt(m),'',`data-val="${txt(m)}"`)).join('')}</div>
       <label>영상 시각 (초)<input id="sa-stamp" type="number" min="0" step=".001" value="${moment.toFixed(3)}"></label>
       <p>회전 여러 개를 띄어 써도 돼요. 시각순으로 정렬됩니다.</p>
       <div class="sa-pair">${old?button('delete','삭제','secondary',`data-val="${i}"`):button('close','취소')}${button('replace','확인','primary',`data-val="${i}"`)}</div>`);
     if(video){
-      const v=q('cut');v.src=video.src;v.muted=true;v.style.transform=x.mirror?'scaleX(-1)':'';
+      const v=SolveCapture.duplicate(video,q('cut'));v.style.transform=x.mirror?'scaleX(-1)':'';
       const loc=proposed?.i??(old?i:x.events.filter(e=>e.t<=moment).length);
       renderCube(q('before'),C.run(start(),seq(x.events.slice(0,loc))));
       const seekCut=value=>{
@@ -565,8 +647,8 @@ const SolveUI=(()=>{
       <input type="range" min="0" max="${max}" value="0" id="sa-position" aria-label="3D 비교 위치">
       <div class="sa-pair sa-transport">${button('prev','이전')}${button('animate','재생','primary','id="sa-animate"')}${button('next','다음')}</div>
       <p class="sa-tiny">${mine?'같은 순번의 회전을 나란히 표시해요. ':''}${video&&timed?'영상은 내 풀이의 각 회전 시점에 맞춰요.':''}</p></section>`);
-    const sync=q('sync');
-    if(sync){sync.src=video.src;sync.muted=true;sync.style.transform=x.mirror?'scaleX(-1)':''}
+    const sync=q('sync')&&SolveCapture.duplicate(video,q('sync'));
+    if(sync)sync.style.transform=x.mirror?'scaleX(-1)':'';
     function show(k){
       const i=x.replay=clamp(k,0,max);q('position').value=i;
       function paint(name,t,p){
@@ -622,8 +704,11 @@ const SolveUI=(()=>{
   }
   function closeVideo(){
     if(!video)return;
-    video.pause();URL.revokeObjectURL(video.src);video=null;
-    q('player').replaceChildren();q('media').hidden=true;q('sync')?.remove();
+    video.pause();video.onerror=null;video.onloadedmetadata=null;
+    if(!video.clip){URL.revokeObjectURL(video.src);video.removeAttribute('src');video.load()}
+    video=null;q('player')?.replaceChildren();if(q('media'))q('media').hidden=true;q('sync')?.remove();
+    for(const k of ['file','camera'])if(q(k))q(k).value='';
+    mediaMessage('');
   }
   function act(op,val){
     const i=Number(val);
@@ -655,8 +740,14 @@ const SolveUI=(()=>{
         case 'copy':return copy(x.scr);
         case 'copyBest':return copy(x.report.best.path.join(' '));
         case 'reference':return comparison(false);
-        case 'capture':return q('camera').click();
-        case 'file':return q('file').click();
+        case 'capture':
+          video?.pause();
+          if(SolveCapture.available())return SolveCapture.open(useClip,mediaMessage);
+          return act('native');
+        case 'native':case 'file':{
+          const input=q(op==='native'?'camera':'file');
+          input.value='';video?.pause();return input.click();
+        }
         case 'remove':return closeVideo();
         case 'markOnly':
           if(!video)return toast('영상을 먼저 불러오세요.');
@@ -673,9 +764,9 @@ const SolveUI=(()=>{
           video.pause();x[op]=video.currentTime;x.splits=[];
           x.seconds=Number(Math.max(0,x.to-x.from).toFixed(3));q('duration').value=x.seconds;
           rangeLabels();drawGrid();clearReport();keep();return;
-        case 'play':if(video.paused)video.play().catch(()=>toast('재생할 수 없어요.'));else video.pause();return;
+        case 'play':if(video.paused)video.play().catch(()=>mediaMessage('연속 재생을 시작할 수 없어요. 위치 막대로 화면을 옮긴 뒤 회전 분석을 눌러 보세요.'));else video.pause();return;
         case 'nextFrame':case 'backFrame':
-          video.pause();video.currentTime=clamp(video.currentTime+(op==='nextFrame'?1:-1)/(x.fps||60),0,video.duration);return;
+          video.pause();video.currentTime=video.step?video.step(op==='nextFrame'?1:-1):clamp(video.currentTime+(op==='nextFrame'?1:-1)/(x.fps||60),0,video.duration);return;
         case 'face':
           if(x.active.includes(i)){
             if(x.active.length===1)return toast('한 면 이상 선택하세요.');
@@ -683,6 +774,14 @@ const SolveUI=(()=>{
           }else x.active.push(i);
           faceButtons();drawGrid();return;
         case 'anchor':anchor();return drawGrid();
+        case 'locate':{
+          video.pause();const f=grab();
+          if(!f)return mediaMessage('첫 회전 직전 화면으로 이동해 주세요.');
+          const fit=V.locate(f,poseList());
+          if(!fit){q('align').open=true;q('signal').textContent='영역을 찾지 못했어요. 첫 회전 전 화면에서 보이는 면을 선택하고 파란 점을 맞추세요.';return}
+          x.active=[0,1,2];x.points=fit.points;anchor(true);faceButtons();drawGrid();
+          return toast('스크램블과 일치하는 스티커 '+fit.hits+'개를 찾았어요.');
+        }
         case 'resetGrid':x.anchors=[];x.points=V.initial(q('grid').width,q('grid').height);return drawGrid();
         case 'scan':case 'continue':return scan(op==='continue');
         case 'cancelScan':return cancelScan();
@@ -693,8 +792,9 @@ const SolveUI=(()=>{
           q('trim').value=Number(q('trim').value)+(op==='earlier'?-1:1)/(x.fps||60);
           q('trim').dispatchEvent(new Event('input'));return;
         }
-        case 'fix':{
-          const fix=x.fixes[i],prev=x.events[fix.i-1]?.t??x.from,next=x.events[fix.i]?.t??Math.max(prev,x.to);
+        case 'lookBack':return lookBack();
+        case 'useMissing':case 'fix':{
+          const fix=(op==='fix'?x.fixes:x.missing)[i],prev=x.events[fix.i-1]?.t??x.from,next=x.events[fix.i]?.t??Math.max(prev,x.to);
           x.insertion=fix.i;
           return editOne(fix.take?fix.i:-2,{...fix,time:fix.take?next:(prev+next)/2});
         }
@@ -716,7 +816,10 @@ const SolveUI=(()=>{
           const t=Number(q('stamp').value);
           if(!Number.isFinite(t)||t<0||t>(video?.duration||86400))throw Error('시각을 확인하세요.');
           snapshot();
-          const inserted=tokens.map(m=>({m,t,q:false}));
+          const gap=i===-2&&tokens.length>1;
+          const left=x.events[x.insertion-1]?.t??x.from,right=x.events[x.insertion]?.t??x.to;
+          const radius=gap?Math.max(0,Math.min(t-left,right-t)):0;
+          const inserted=tokens.map((m,k)=>({m,t:t+radius*(2*(k+1)/(tokens.length+1)-1),q:gap,gap}));
           x.events.splice(i===-2?x.insertion:i<0?x.events.length:i,i<0?0:1,...inserted);x.events.sort((a,b)=>a.t-b.t);
           x.step=drop?i:x.events.indexOf(inserted.at(-1))+1;
           closeSheet();invalidate();return;
@@ -733,7 +836,7 @@ const SolveUI=(()=>{
           video.pause();video.currentTime=list.find(t=>t>video.currentTime+.1)??list[0];q('media').scrollIntoView();return;
         }
         case 'analyze':
-          if(x.events.some(e=>e.q)&&!x.confirmed)return modal('회전 확인',`<p>물음표가 있는 회전은 불확실해요. 실제 풀이와 일치하는지 확인했나요?</p><div class="sa-pair">${button('close','다시 보기')}${button('checked','확인했어요','primary')}</div>`);
+          if(x.events.some(e=>e.q)&&!x.confirmed)return modal('회전 확인',`<p>물음표와 ↔ 표시가 있는 회전은 불확실해요. 실제 풀이와 일치하는지 확인했나요?</p><div class="sa-pair">${button('close','다시 보기')}${button('checked','확인했어요','primary')}</div>`);
           return comparison(true);
         case 'checked':x.confirmed=true;closeSheet();return comparison(true);
         case 'prev':case 'next':stopReplay();return x.report.show(x.replay+(op==='next'?1:-1));

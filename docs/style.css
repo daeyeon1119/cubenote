@@ -567,3 +567,14 @@ details .algorithm,.example{border-radius:12px;padding:14px;margin-top:10px;back
 #sa-media:has(#sa-markers[open]):not(.scanning) .sa-stage{width:min(100%,calc(36dvh * var(--aspect)))}
 #sa-splits .sa-chips{margin-bottom:0}#sa-splits .sa-chips button{font-size:13px;min-height:34px}
 .sa-splitrow{font-size:14px;color:var(--mid)}#sa-report .sa-splitrow+progress{height:8px;margin:3px 0 10px}
+.sa-live{width:min(94%,545px);border:0;border-radius:19px;background:var(--paper);color:var(--ink);padding:17px}
+.sa-live::backdrop{background:#070e20ab}
+.sa-live p{margin:10px 0;font-size:14px}
+.sa-live [role=status]{font-variant-numeric:tabular-nums;color:var(--blue)}
+.sa-live .sa-stage{--aspect:1;width:min(100%,calc(49dvh * var(--aspect)))}
+.sa-live canvas{pointer-events:none;opacity:.65}
+#sa-media .sa-stage{width:min(100%,calc(42dvh * var(--aspect)))}
+#sa-media:has(#sa-markers[open]):not(.scanning) .sa-stage{width:min(100%,calc(32dvh * var(--aspect)))}
+#sa-signal{margin:8px 0}#sa-scanState .textlink{display:flex}
+.sa-inspect #sa-cut{width:100%;height:min(23dvh,176px);border-radius:12px;object-fit:contain;background:#11182a}
+#sa-sync{object-fit:contain}

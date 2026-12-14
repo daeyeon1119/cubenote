@@ -130,6 +130,48 @@ const SolveVision=(()=>{
     if(best.hits<seen.length*.64||best.score-ranked[1].score<Math.max(2,seen.length*.14))return null;
     return best.pose;
   }
+  // Fit a three-face projection to the known scrambled pattern, then check
+  // actual sticker areas. A weak fit must not replace manually placed points.
+  function locate(frame,poses){
+    const {width:w,height:h}=frame,d=Math.min(w,h),model=typical.map(hsv);
+    const codes=new Int8Array(w*h).fill(-2),all=[0,1,2],cells=grid(initial(1,1),all);
+    const votes=cells.map(({slot})=>Array.from(palette,c=>poses.flatMap((o,i)=>o.visible[slot]===c?[i]:[])));
+    const counts=new Uint8Array(poses.length),top=[];
+    function search(template,angle,size){
+      const scale=size*d,cos=Math.cos(angle)*scale,sin=Math.sin(angle)*scale;
+      const project=([a,b])=>[(a-.5)*cos-(b-.5)*sin,(a-.5)*sin+(b-.5)*cos];
+      const offsets=grid(template,all).map(({u,v})=>project([u,v]));
+      const step=Math.max(6,scale*.059);
+      for(let y=h/2-Math.floor((h/2-scale*.28)/step)*step;y<h-scale*.28;y+=step){
+        for(let x=w/2-Math.floor((w/2-scale*.28)/step)*step;x<w-scale*.28;x+=step){
+          counts.fill(0);
+          let high=0;
+          for(let j=0;j<27;j++){
+            const u=(x+offsets[j][0])|0,v=(y+offsets[j][1])|0;
+            if(u<0||v<0||u>=w||v>=h)continue;
+            const at=v*w+u;
+            if(codes[at]===-2)codes[at]=classify(rgb(frame,(u+.5)/w,(v+.5)/h),model);
+            if(codes[at]<0)continue;
+            for(const i of votes[j][codes[at]])high=Math.max(high,++counts[i]);
+          }
+          if(high<14||top.length>=10&&high<=top.at(-1).high)continue;
+          const points=template.map(p=>{const [a,b]=project(p);return [(x+a)/w,(y+b)/h]});
+          top.push({points,high});top.sort((a,b)=>b.high-a.high);top.length=Math.min(10,top.length);
+        }
+      }
+    }
+    const templates=[initial(1,1),[[.66,.35],[.12,.22],[.88,.20],[.66,.88],[.34,.07],[.12,.75],[.88,.73]]];
+    for(const size of [1,.8,.64,.51,.4,1.18])for(const shape of templates)for(const angle of [0,.17,-.17])search(shape,angle,size);
+    let best=null;
+    for(const {points} of top){
+      const g=grid(points,all),pose=identify(frame,g,poses);
+      if(!pose)continue;
+      const obs=sample(frame,g,model);
+      const hits=g.filter(c=>palette[obs.sticker[c.slot]]===pose.visible[c.slot]).length;
+      if(hits>=15&&hits>=obs.n*.72&&(!best||hits>best.hits))best={points,pose,hits};
+    }
+    return best;
+  }
   function tracker(){
     let dx=0,dy=0,ds=1,angle=0;
     return (frame,points,active,model,enabled)=>{
@@ -168,6 +210,52 @@ const SolveVision=(()=>{
       return points.map(([u,v])=>transform(u,v,...next));
     };
   }
+  // Undo possible turns on the visible stickers after a gap. Test them against
+  // the earlier full cube, keeping distinct hidden states for later frames.
+  function bridge(before,after,seen,ops,depth){
+    if(seen.length<12)return [];
+    const centers=seen.filter(i=>C.centers.includes(i));
+    if(centers.length<2)return [];
+    const outer=ops.slice(0,C.outer.length);
+    const rotation=[{map:C.identity,word:''},...ops.filter(o=>C.isRot(o.word))].find(o=>
+      centers.every(i=>before[o.map[i]]===after[i]));
+    if(!rotation)return [];
+    const visible=seen.filter(i=>!C.centers.includes(i));
+    const target=visible.map(i=>after[i]);
+    const levels=Array.from({length:depth+1},()=>new Uint8Array(visible.length));
+    levels[0].set(visible.map(i=>rotation.map[i]));
+    const rev=[],hits=[],unique=new Set();
+    let best=seen.length>=20?1:0;
+    function visit(k,limit,prev){
+      const current=levels[k];
+      if(k===limit){
+        let bad=0;
+        for(let i=0;i<current.length;i++)if(before[current[i]]!==target[i]&&++bad>best)return;
+        const steps=rev.slice().reverse();
+        if(rotation.word)steps.push(rotation);
+        if(bad<best){hits.length=0;unique.clear();best=bad}
+        if(hits.length>=6)return;
+        let state=before;
+        for(const op of steps)state=state.map((_,i)=>state[op.map[i]]);
+        const key=state.join('');
+        if(!unique.has(key)){unique.add(key);hits.push({state,words:steps.map(o=>o.word),bad})}
+        return;
+      }
+      const next=levels[k+1];
+      for(let n=0;n<outer.length;n++){
+        const face=Math.floor(n/3);
+        if(face===prev||face%2===1&&face===prev+1)continue;
+        const op=outer[n];
+        for(let i=0;i<next.length;i++)next[i]=op.map[current[i]];
+        rev.push(op);visit(k+1,limit,face);rev.pop();
+      }
+    }
+    for(let n=0;n<=depth-Number(!!rotation.word);n++){
+      visit(0,n,-3);
+      if(hits.length&&best===0)break;
+    }
+    return hits;
+  }
   // Score legal next states against visible stickers. Keep alternate paths
   // through partial occlusion instead of turning every noisy frame into a move.
   function decoder(start,scheme,visible,initial=[],seedTime=0){
@@ -185,7 +273,7 @@ const SolveVision=(()=>{
     // observations with exactly the same 54-sticker effect as a single turn.
     function append(events,m,t,uncertain){
       const prev=events.at(-1);
-      if(events.length>initial.length&&t-(prev.since??prev.t)<=.145){
+      if(events.length>initial.length&&!prev.gap&&t-(prev.since??prev.t)<=.145){
         const key=prev.m+' '+m;
         if(!pairs.has(key))pairs.set(key,singles.get(C.compose(C.perm(prev.m),C.perm(m)).join()));
         const single=pairs.get(key);
@@ -198,9 +286,10 @@ const SolveVision=(()=>{
       return events.concat({m,t,q:uncertain});
     }
     let beam=[root],prevTime=-1,samples=0,used=0,accepted=0,poor=0,bestFit=0,missing=[];
-    let previous;
+    let previous,anchor={node:root,t:seedTime},lost=false,lastSearch=-1;
     function reject(t){
       poor++;
+      lost=true;
       if(!missing.length||t-missing.at(-1)>.5)missing.push(t);
     }
     function feed(sticker,t){
@@ -212,6 +301,23 @@ const SolveVision=(()=>{
       previous=sticker;
       if(seen.length<Math.max(5,slots.length*.43))return reject(t);
       used++;
+      const dt=t-anchor.t;
+      if(interval>.13&&samples>1)lost=true;
+      if(lost&&dt>=.075&&dt<2.5&&t-lastSearch>.085&&seen.length>=Math.max(12,slots.length*.60)){
+        lastSearch=t;
+        const matches=bridge(anchor.node.state,sticker,seen,moves,Math.min(4,1+Math.floor(dt*12)));
+        if(matches.length){
+          const prior=anchor.node.events;
+          beam=matches.map(({state,words},j)=>{
+            const inferred=words.map((m,i)=>({
+              m,t:Math.round((anchor.t+dt*(i+1)/words.length)*1000)/1000,q:true,gap:true
+            }));
+            return {state,events:prior.concat(inferred),cost:j*.1,last:words.length?t:anchor.node.last};
+          }).filter(node=>node.events.length<=500);
+          if(!beam.length)beam=[anchor.node];
+          accepted++;lost=false;anchor={node:beam[0],t};return;
+        }
+      }
       const candidates=[];
       for(const node of beam){
         let stay=0;
@@ -246,6 +352,9 @@ const SolveVision=(()=>{
         if(next.length>=10)break;
       }
       beam=next;
+      if(winner.bad===0&&seen.length>=Math.max(5,slots.length*.68)){
+        anchor={node:beam[0],t};lost=false;
+      }
     }
     function output(){
       const best=beam[0];
@@ -254,5 +363,5 @@ const SolveVision=(()=>{
     return {feed,output};
   }
   const initialGrid=initial(300,300);
-  return {palette,grid,initial,quads,overlay,modelFor,sample,tracker,decoder,identify};
+  return {palette,grid,initial,quads,overlay,modelFor,sample,tracker,decoder,identify,locate};
 })();
