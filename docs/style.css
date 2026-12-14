@@ -578,3 +578,27 @@ details .algorithm,.example{border-radius:12px;padding:14px;margin-top:10px;back
 #sa-signal{margin:8px 0}#sa-scanState .textlink{display:flex}
 .sa-inspect #sa-cut{width:100%;height:min(23dvh,176px);border-radius:12px;object-fit:contain;background:#11182a}
 #sa-sync{object-fit:contain}
+#sa-player>:is(canvas,video),.sa-clipbox>:is(#sa-cut,#sa-sync){position:absolute;top:50%;left:50%;bottom:auto;right:auto;margin:0;max-height:none;max-width:none;object-fit:fill;transform-origin:center}
+.sa-clipbox{position:relative;overflow:hidden;background:#11182a;aspect-ratio:var(--aspect);width:min(100%,calc(27dvh * var(--aspect)));margin:12px auto;border-radius:12px}
+.sa-inspect .sa-clipbox{width:min(100%,calc(22dvh * var(--aspect)));margin:0 auto}
+.sa-tools{display:flex;align-items:center;gap:6px;margin-top:9px}
+.sa-tools .secondary{flex:1;white-space:nowrap;min-width:0;padding:0 3px;font-size:13px;min-height:39px}
+#sa-faces{margin:7px 0;gap:6px}
+#sa-faces button{display:flex;flex-direction:column;border-radius:12px;font-size:13px;gap:5px;padding:7px 2px}
+#sa-faces small{font-weight:550;font-size:11px;margin-left:4px;color:inherit}
+#sa-faces .sa-stickers{display:grid;grid-template-columns:repeat(3,15px);gap:2px;padding:3px;border-radius:6px;background:#202a3c}
+.sa-stickers i{border-radius:2px;height:14px;background:#43506a;color:#fff;font:650 11px/14px Pretendard,sans-serif}
+#sa-faces [aria-pressed=false] .sa-stickers{opacity:.32}
+#sa-readingHint{margin:5px 0 7px}
+#sa-grid{cursor:move}
+.sa-cal-screen{display:flex;justify-content:center;align-items:center;background:#11182a;border-radius:12px;overflow:hidden}
+#sa-photo{width:auto;height:auto;max-height:30dvh;max-width:100%;cursor:crosshair;touch-action:manipulation}
+#sa-prompt{font-size:15px;color:var(--blue)}
+#sa-swatches{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+#sa-swatches button{font-size:14px;padding:7px 4px;border:1px solid var(--line);border-radius:11px;display:grid;grid-template-columns:18px auto;gap:3px 5px;align-items:center}
+#sa-swatches button[aria-pressed=true]{color:var(--blue);background:var(--tint);box-shadow:inset 0 0 0 2px var(--blue)}
+#sa-swatches i{width:18px;height:18px;border-radius:5px;border:1px solid #173a5c33}
+#sa-swatches span{grid-column:1/-1;background:var(--light);color:var(--mid);font-size:12px;border-radius:5px;line-height:19px}
+#sa-swatches span[style]{color:white;text-shadow:0 1px 3px black,0 0 3px black}
+#sa-calInfo{margin:9px 0 0;font-size:13px}
+@media(max-width:355px){.sa-tools{gap:4px}.sa-tools .secondary{font-size:12px}#sa-faces button{font-size:12px}#sa-faces small{margin-left:2px;font-size:10px}}

@@ -2,6 +2,10 @@
 const SolveUI=(()=>{
   const C=SolveCore,V=SolveVision;
   const labels={w:'흰색',y:'노란색',b:'파란색',g:'초록색',r:'빨간색',o:'주황색'};
+  const faceNames=['윗면','앞면','오른쪽'];
+  const colorKey='cubenote-camera-colors';
+  let profile={};
+  try{profile=V.validProfile(JSON.parse(localStorage.getItem(colorKey)))}catch{}
   let x,video,worker,busy=false,scanId=0,solverId=0,anim=0,job=null;
   const q=id=>document.getElementById('sa-'+id);
   const el=(id,html)=>{if(q(id))q(id).innerHTML=html};
@@ -107,17 +111,19 @@ const SolveUI=(()=>{
         <div id="sa-loadState" role="status"></div>
         <div id="sa-media" hidden>
           <div class="row"><small id="sa-info"></small>${button('remove','영상 닫기','textlink')}</div>
-          <div class="sa-stage"><div id="sa-player"></div><canvas id="sa-grid"></canvas></div>
+          <div class="sa-stage"><div id="sa-player"></div><canvas id="sa-grid" aria-label="실제 색 판독 결과와 위치 조정"></canvas></div>
+          <div class="sa-tools">${button('counterclock','↶ 90°','secondary','aria-label="왼쪽 90도 회전"')}${button('clockwise','↷ 90°','secondary','aria-label="오른쪽 90도 회전"')}${button('locate','영역 찾기','secondary')}${button('calibrate','색상 보정','secondary')}</div>
           <div class="row sa-controls">${button('backFrame','−','secondary','aria-label="이전 프레임"')}${button('play','재생','secondary','id="sa-play"')}${button('nextFrame','+','secondary','aria-label="다음 프레임"')}<b id="sa-now">0.00초</b><select id="sa-rate" aria-label="재생 속도"><option value=".25">¼배</option><option value=".5">½배</option><option value="1" selected>1배</option></select></div>
           <input id="sa-scrub" type="range" min="0" step=".001" value="0" aria-label="영상 위치">
           <p class="sa-tiny">첫 회전 직전까지 이동해 시작을 누르세요. 마지막 회전 직후에 끝을 누르세요.</p>
           <div class="sa-pair">${button('from','','secondary','id="sa-from"')}${button('to','','secondary','id="sa-to"')}</div>
-          <div class="row"><p id="sa-signal"></p>${button('locate','영역 찾기','textlink')}</div>
+          <p id="sa-signal" role="status"></p>
+          <div class="sa-pair sa-faces" id="sa-faces"></div>
+          <p class="sa-tiny" id="sa-readingHint">?는 미판독입니다. 보이지 않는 면을 눌러 제외하세요.</p>
           <div id="sa-process">${button('scan','회전 분석','primary')}${button('continue','여기부터 다시','secondary')}</div>
           <div id="sa-scanState" role="status"></div>
-          <details class="sa-adjust" id="sa-align"><summary>면 선택 · 위치 조정 · 촬영 속도</summary>
+          <details class="sa-adjust" id="sa-align"><summary>위치 조정 · 좌우 반전 · 촬영 속도</summary>
           <p>파란 점을 각 면의 모서리에 맞추세요. 보이지 않는 면은 끄세요.</p>
-          <div class="sa-pair sa-faces" id="sa-faces"></div>
           <div class="sa-pair"><label><input type="checkbox" id="sa-track" ${x.track?'checked':''}>위치 자동 추적</label>
           <label><input type="checkbox" id="sa-mirror" ${x.mirror?'checked':''}>영상 좌우 반전</label></div>
           <div class="sa-pair">${button('anchor','현재 위치 저장')}${button('resetGrid','영역 초기화')}</div>
@@ -240,7 +246,7 @@ const SolveUI=(()=>{
   }
   function openVideo(v){
     x.from=0;x.to=v.duration;x.diagnostics=null;x.splits=[];x.seconds=0;x.points=null;x.anchors=[];x.mirror=false;
-    x.active=[0,1,2];x.fps=v.clip?30:60;
+    x.active=[0,1,2];x.fps=v.clip?30:60;x.turn=0;
     q('duration').value='';q('mirror').checked=false;q('speed').value=x.fps;
     el('scanState','');mediaMessage(v.clip?.full?'녹화 한도에 도달해 지금까지의 장면을 불러왔어요.':'');
     bindVideo();invalidate();
@@ -251,10 +257,72 @@ const SolveUI=(()=>{
     if(!w||!h||video.readyState<2)return;
     const canvas=x.cv??=document.createElement('canvas');
     const scale=Math.min(1,520/Math.max(w,h));
-    if(canvas.width!==Math.round(scale*w)||canvas.height!==Math.round(scale*h)){canvas.width=Math.round(scale*w);canvas.height=Math.round(scale*h)}
+    const dw=Math.round(scale*w),dh=Math.round(scale*h),side=x.turn%2;
+    if(canvas.width!==(side?dh:dw)||canvas.height!==(side?dw:dh)){canvas.width=side?dh:dw;canvas.height=side?dw:dh}
     const ctx=canvas.getContext('2d',{willReadFrequently:true});
-    ctx.setTransform(x.mirror?-1:1,0,0,1,x.mirror?canvas.width:0,0);ctx.drawImage(video,0,0,canvas.width,canvas.height);
+    ctx.setTransform(x.mirror?-1:1,0,0,1,canvas.width/2,canvas.height/2);
+    ctx.rotate(x.turn*Math.PI/2);ctx.drawImage(video,-dw/2,-dh/2,dw,dh);
     return ctx.getImageData(0,0,canvas.width,canvas.height);
+  }
+  function orient(v,inside=false){
+    const side=x.turn%2,ratio=video.videoWidth/video.videoHeight;
+    let box=v.parentElement;
+    if(inside){
+      box=document.createElement('div');box.className='sa-clipbox';v.replaceWith(box);box.append(v);
+      box.style.setProperty('--aspect',side?1/ratio:ratio);
+    }
+    const style=v.style;
+    style.width=(side?ratio*100:100)+'%';style.height=(side?100/ratio:100)+'%';
+    style.transform=`translate(-50%,-50%) scaleX(${x.mirror?-1:1}) rotate(${x.turn*90}deg)`;
+    if(!inside){
+      const overlay=q('grid');
+      overlay.width=800;overlay.height=Math.round(800*(side?ratio:1/ratio));
+      overlay.parentElement.style.setProperty('--aspect',side?1/ratio:ratio);
+    }
+  }
+  function rotateVideo(dir){
+    video.pause();
+    const grid=q('grid'),r=V.turnGrid(x.points,x.active,dir,grid.width,grid.height);
+    x.turn=(x.turn+dir+4)%4;
+    orient(video);
+    if(x.anchors.length){
+      x.points=r.points;x.active=r.active;
+      for(const a of x.anchors)a.points=r.order.map(j=>{
+        const [u,v]=a.points[j];return dir===1?[1-v,u]:[v,1-u];
+      });
+    }else x.points=V.initial(grid.width,grid.height);
+    clearReport();faceButtons();drawGrid();
+  }
+  function excludeCovered(frame,points){
+    if(x.active.length<=1)return false;
+    const check=V.visibleFaces(frame,points,x.active,profile);
+    if(!check.ignored.length)return false;
+    x.active=check.active;faceButtons();
+    toast(check.ignored.map(i=>faceNames[i]).join(' · ')+' 판독 부족으로 제외했어요. 면을 누르면 다시 켜져요.');
+    return true;
+  }
+  function locateFrame(){
+    video.pause();
+    const frame=grab();
+    if(!frame)return mediaMessage('첫 회전 직전 화면으로 이동해 주세요.');
+    const poses=poseList();
+    if(x.anchors.length){
+      excludeCovered(frame,x.points);drawGrid();
+      q('readingHint').textContent+=' 저장한 위치를 유지했어요. 다시 찾으려면 영역을 초기화하세요.';return;
+    }
+    const fit=V.locate(frame,poses,profile);
+    if(fit){
+      x.active=[0,1,2];x.points=fit.points;anchor(true);faceButtons();drawGrid();
+      return toast('스크램블과 일치하는 스티커 '+fit.hits+'개를 찾았어요.');
+    }
+    const candidate=V.suggest(frame,profile);
+    if(candidate){
+      x.points=candidate.points;x.active=candidate.active;anchor(true);faceButtons();drawGrid();
+      q('readingHint').textContent=faceNames[candidate.primary]+'의 색 배열로 위치를 추정했어요. 파란 점과 켜진 면을 확인하세요.';
+      return;
+    }
+    drawGrid();
+    q('readingHint').textContent='자동으로 위치를 맞추기 어려워요. 파란 점을 실제 모서리에 끌어 놓고 안 보이는 면을 눌러 끄세요.';
   }
   function pointsAt(t){
     if(!x.anchors.length)return x.points;
@@ -273,14 +341,18 @@ const SolveUI=(()=>{
     if(!q('grid')||!x.points||!video||busy)return;
     const frame=grab(),grid=V.grid(x.points,x.active);
     const auto=x.auto&&Math.abs(x.from-video.currentTime)<.2;
-    const found=auto&&frame?V.identify(frame,grid,poseList()):null;
-    V.overlay(q('grid'),x.points,x.active,auto?(found?.palette||[]):palette(),null,index);
-    if(!frame)return;
-    if(auto&&!found){q('signal').textContent='자세 판독 대기 · 첫 회전 직전의 모습에 파란 점을 맞추세요.';return}
+    if(!frame)return V.overlay(q('grid'),x.points,x.active,[],null,index);
+    const found=auto?V.identify(frame,grid,poseList(),profile):null;
     const expected=(found||cameraPose()).visible;
-    const model=V.modelFor(frame,grid,expected),a=V.sample(frame,grid,model);
+    const model=V.makeModel(profile,frame,grid),a=V.sample(frame,grid,model);
+    V.overlay(q('grid'),x.points,x.active,[],a.sticker,index);
+    readout(grid,a.sticker);
     const match=grid.filter(({slot})=>V.palette[a.sticker[slot]]===expected[slot]).length;
-    q('signal').textContent=(found?poseLabel(found)+' 자동 감지 · ':'')+'색상 감지 '+a.n+' / '+grid.length+'개'+(Math.abs(x.from-video.currentTime)<.2?' · 시작 상태 일치 '+match+'개':'')+' · 위치 '+x.anchors.length+'곳';
+    const startFrame=Math.abs(x.from-video.currentTime)<.2;
+    const detected='색상 감지 '+a.n+' / '+grid.length+'개';
+    q('signal').textContent=(found?poseLabel(found)+' 자동 감지 · ':'')+detected+(auto&&!found?' · 시작 자세 미확인':startFrame?' · 시작 상태 일치 '+match+'개':'');
+    if(new Set(a.sticker.filter(c=>c>=0)).size<3)q('readingHint').textContent='서로 다른 색이 충분히 보이지 않아요. 파란 점을 큐브 모서리에 맞추세요.';
+    else if(auto&&!found&&a.n>=5)q('readingHint').textContent+=' 섞은 상태와 격자 방향을 확인하세요.';
   }
   function updateTime(){
     if(!video||!q('now'))return;
@@ -311,24 +383,41 @@ const SolveUI=(()=>{
       <div class="sa-actions">${button('saveTimes','구간 시간 저장','primary','id="sa-store"')}</div></section>`;
   }
   function faceButtons(){
-    el('faces',['윗면','앞면','오른쪽'].map((t,k)=>button('face',t,'secondary',`data-val="${k}" aria-pressed="${x.active.includes(k)}"`)).join(''));
+    el('faces',faceNames.map((t,k)=>button('face',`<span>${t}<small id="sa-n${k}">${x.active.includes(k)?'':'꺼짐'}</small></span><span class="sa-stickers" id="sa-cells${k}">${'<i>?</i>'.repeat(9)}</span>`,'secondary',`data-val="${k}" aria-pressed="${x.active.includes(k)}"`)).join(''));
+  }
+  function readout(cells,sticker){
+    const weak=[];
+    for(const [index,face] of x.active.entries()){
+      let n=0;
+      const dots=q('cells'+face).children;
+      for(let j=0;j<9;j++){
+        const color=V.palette[sticker[cells[index*9+j].slot]],dot=dots[j];
+        if(color)n++;
+        if(dot.dataset.color===(color||'?'))continue;
+        dot.dataset.color=color||'?';dot.style.backgroundColor=color?inks[color]:'';
+        dot.textContent=color?'':'?';dot.title=color?labels[color]:'미판독';
+      }
+      q('n'+face).textContent=n+'/9';
+      if(n<4)weak.push(faceNames[face]);
+    }
+    q('readingHint').textContent=weak.length?'판독 부족 · '+weak.join(', ')+'. 손에 가린 면은 눌러 끄세요.':'?는 미판독입니다. 보이지 않는 면은 눌러 끄세요.';
   }
   function bindVideo(){
     const v=video,overlay=q('grid');
-    q('media').hidden=false;q('player').replaceChildren(v);v.style.transform=x.mirror?'scaleX(-1)':'';
+    q('media').hidden=false;q('player').replaceChildren(v);orient(v);
     q('info').textContent=(v.clip?v.frames.length+'프레임':v.videoWidth+' × '+v.videoHeight)+' · '+sec(v.duration);
     q('align').open=!v.clip;q('speed').parentElement.hidden=!!v.clip;
-    const w=overlay.width=800,h=overlay.height=Math.round(800*v.videoHeight/v.videoWidth);
-    overlay.parentElement.style.setProperty('--aspect',v.videoWidth/v.videoHeight);
-    x.points??=V.initial(w,h);rangeLabels();faceButtons();
+    x.points??=V.initial(overlay.width,overlay.height);rangeLabels();faceButtons();
     q('scrub').max=v.duration;q('scrub').oninput=e=>{if(!busy){v.pause();v.currentTime=Number(e.target.value)}};
     q('rate').onchange=e=>{if(!busy)v.playbackRate=Number(e.target.value)};
     q('speed').onchange=e=>x.fps=Number(e.target.value);
     q('track').onchange=e=>x.track=e.target.checked;
-    q('mirror').onchange=e=>{x.mirror=e.target.checked;v.style.transform=x.mirror?'scaleX(-1)':'';drawGrid()};
+    q('mirror').onchange=e=>{x.mirror=e.target.checked;orient(v);drawGrid()};
     v.onplay=()=>{if(q('play'))q('play').textContent='정지'};
-    v.onpause=()=>{if(q('play'))q('play').textContent='재생'};
-    v.ontimeupdate=updateTime;v.onloadeddata=()=>drawGrid();
+    v.onpause=()=>{if(q('play'))q('play').textContent='재생';if(!busy)drawGrid()};
+    let drawn=0;
+    v.ontimeupdate=()=>{updateTime();if(!busy&&!v.paused&&performance.now()-drawn>120){drawn=performance.now();x.points=pointsAt(v.currentTime).map(p=>p.slice());drawGrid()}};
+    v.onloadeddata=()=>drawGrid();
     v.onseeked=()=>{if(!busy&&q('grid')){x.points=pointsAt(v.currentTime).map(p=>p.slice());drawGrid();updateTime()}};
     let held=-1;
     const point=e=>{const r=overlay.getBoundingClientRect();return [clamp((e.clientX-r.left)/r.width,0,1),clamp((e.clientY-r.top)/r.height,0,1)]};
@@ -338,7 +427,7 @@ const SolveUI=(()=>{
       const [u,w]=point(e);
       let min=.11;
       for(const i of new Set(x.active.flatMap(k=>V.quads[k]))){
-        const p=x.points[i],dist=Math.hypot(p[0]-u,(p[1]-w)*h/800);
+        const p=x.points[i],dist=Math.hypot(p[0]-u,(p[1]-w)*overlay.height/overlay.width);
         if(dist<min){held=i;min=dist}
       }
       if(held>=0)drawGrid(held);
@@ -382,15 +471,32 @@ const SolveUI=(()=>{
       await seek(v,at);
       if(id!==scanId)return;
       const first=grab();if(!first)throw Error('영상을 읽지 못했어요.');
+      if(!prefix.length&&x.anchors.length)excludeCovered(first,pointsAt(at));
       let initialGrid=V.grid(pointsAt(at),x.active);
-      let pose=x.auto&&!prefix.length?V.identify(first,initialGrid,poseList()):cameraPose();
+      let pose=x.auto&&!prefix.length?V.identify(first,initialGrid,poseList(),profile):cameraPose();
       if(!pose&&x.active.length===3&&!x.anchors.length){
-        const fit=V.locate(first,poseList());
+        const fit=V.locate(first,poseList(),profile);
         if(fit){x.points=fit.points;pose=fit.pose;initialGrid=V.grid(x.points,x.active)}
+        else{
+          const candidate=V.suggest(first,profile);
+          if(candidate){
+            x.points=candidate.points;x.active=candidate.active;anchor(true);faceButtons();
+            initialGrid=V.grid(x.points,x.active);
+            pose=V.identify(first,initialGrid,poseList(),profile);
+          }
+        }
       }
-      if(!pose)throw Error('시작 자세가 모호해요. 첫 회전 직전으로 시작점을 옮겨 보세요. 필요한 경우 촬영 후 직접 설정할 수 있어요.');
+      if(!pose&&!prefix.length&&excludeCovered(first,pointsAt(at))){
+        initialGrid=V.grid(pointsAt(at),x.active);
+        pose=V.identify(first,initialGrid,poseList(),profile);
+      }
+      if(!pose){
+        const {n}=V.sample(first,initialGrid,V.makeModel(profile,first,initialGrid));
+        throw Error(n<5?'색을 읽을 수 있는 칸이 부족해요. 격자가 큐브에 맞는지 확인하고 잘못 읽은 색을 보정하세요.':
+          '색은 '+n+'칸 읽었지만 스크램블과 시작 자세를 맞추지 못했어요. 반전·회전 방향과 첫 회전 직전을 확인하세요.');
+      }
       const init=C.run(pose.state,seq(prefix)),color=pose.palette,expected=C.faces(init,color);
-      const model=V.modelFor(first,initialGrid,expected);
+      const model=V.modelFor(first,initialGrid,expected,profile);
       const observed=V.sample(first,initialGrid,model);
       const matched=initialGrid.filter(({slot})=>V.palette[observed.sticker[slot]]===expected[slot]).length;
       if(matched<Math.max(4,observed.n*.6))throw Error('시작 상태가 잘 맞지 않아요. 첫 회전 직전의 화면, 스크램블, 아래·앞면 색과 파란 점 위치를 확인하세요.');
@@ -401,10 +507,11 @@ const SolveUI=(()=>{
         if(t<at-.02||t> x.to+.04||t-last<.004)return;
         const frame=grab();if(!frame)return;
         const box=track(frame,pointsAt(t),x.active,model,x.track&&x.anchors.length<2);
-        const sample=V.sample(frame,V.grid(box,x.active),model);
+        const cells=V.grid(box,x.active),sample=V.sample(frame,cells,model);
         beam.feed(sample.sticker,t);last=t;frames++;
         if(t-prevUI>.08){
           V.overlay(q('grid'),box,x.active,color,sample.sticker);
+          readout(cells,sample.sticker);
           el('scanState',`<progress max="1" value="${clamp((t-at)/duration,0,1)}"></progress> ${frames}프레임 · 회전 후보 ${beam.output().events.length}개`);
           prevUI=t;
         }
@@ -530,6 +637,68 @@ const SolveUI=(()=>{
       const b=e.target.closest('[data-sa]');if(b)act(b.dataset.sa,b.dataset.val);
     };
   }
+  function calibrate(){
+    video.pause();
+    const frame=grab();
+    if(!frame)return mediaMessage('영상에서 큐브가 또렷하게 보이는 시점을 골라 주세요.');
+    const draft=V.validProfile(profile),order=Array.from(V.palette);
+    let selected=order.find(c=>!draft[c])||'w',zoom=true,box,last=null;
+    modal('색상 보정',`<p>아래에서 색을 고른 뒤 영상에서 같은 색 스티커 안쪽을 누르세요. 틀린 색만 지정해도 돼요.</p>
+      <div class="sa-cal-screen"><canvas id="sa-photo" aria-label="기준색을 고를 영상 화면"></canvas></div>
+      <div class="row"><b id="sa-prompt"></b><button class="textlink" id="sa-zoom">전체 화면</button></div>
+      <div id="sa-swatches"></div>
+      <p id="sa-calInfo" role="status">보정값은 이 기기에만 저장되고 다음 촬영에도 적용돼요.</p>
+      <div class="row"><button class="textlink" id="sa-clearColor">선택한 색 지우기</button><button class="textlink" id="sa-resetColors">전체 초기화</button></div>
+      <div class="sa-pair">${button('close','취소')}<button class="primary" id="sa-applyColors">보정 적용</button></div>`);
+    const photo=q('photo'),ctx=photo.getContext('2d');
+    const colorStyle=c=>'rgb('+c.join(',')+')';
+    function draw(){
+      const axes=[0,1].map(d=>x.points.map(p=>p[d]));
+      const ranges=axes.map((values,k)=>{
+        const n=k?frame.height:frame.width;
+        const a=Math.min(...values),b=Math.max(...values),pad=(b-a)*.15;
+        return zoom?[Math.max(0,Math.floor((a-pad)*n)),Math.min(n,Math.ceil((b+pad)*n))]:[0,n];
+      });
+      box={x:ranges[0][0],y:ranges[1][0]};
+      photo.width=Math.max(1,ranges[0][1]-box.x);photo.height=Math.max(1,ranges[1][1]-box.y);
+      ctx.putImageData(frame,-box.x,-box.y);
+      if(last){
+        ctx.beginPath();ctx.arc(last.x-box.x,last.y-box.y,Math.max(4,photo.width*.025),0,Math.PI*2);
+        ctx.strokeStyle='#141824';ctx.lineWidth=4;ctx.stroke();ctx.strokeStyle='#fff';ctx.lineWidth=2;ctx.stroke();
+      }
+      q('zoom').textContent=zoom?'전체 화면':'큐브 확대';
+      q('prompt').textContent=labels[selected]+' 스티커를 누르세요';
+      el('swatches',order.map(c=>`<button type="button" data-swatch="${c}" aria-pressed="${c===selected}">
+        <i style="background:${inks[c]}"></i>${labels[c]}${draft[c]?`<span style="background:${colorStyle(draft[c])}">✓</span>`:'<span>자동</span>'}</button>`).join(''));
+    }
+    q('swatches').onclick=e=>{
+      const key=e.target.closest('[data-swatch]')?.dataset.swatch;
+      if(key){selected=key;draw()}
+    };
+    photo.onclick=e=>{
+      const r=photo.getBoundingClientRect();
+      const a=box.x+(e.clientX-r.left)*photo.width/r.width,b=box.y+(e.clientY-r.top)*photo.height/r.height;
+      const raw=V.pointColor(frame,a/frame.width,b/frame.height);
+      if(Math.max(...raw)<32){q('calInfo').textContent='너무 어두워요. 테두리나 그림자를 피해서 다시 눌러 주세요.';return}
+      const test=V.makeModel({...draft,[selected]:raw});
+      if(V.palette[V.classify(raw,test)]!==selected){
+        q('calInfo').textContent='다른 색과 구분하기 어려워요. 반사광이나 로고를 피해서 다시 눌러 주세요.';return;
+      }
+      last={x:a,y:b};draft[selected]=raw;
+      q('calInfo').textContent=labels[selected]+' 기준색을 읽었어요. '+Object.keys(draft).length+'개 지정 · 원하는 색만 지정한 뒤 적용하세요.';
+      selected=order.find(c=>!draft[c])||selected;draw();
+    };
+    q('zoom').onclick=()=>{zoom=!zoom;draw()};
+    q('clearColor').onclick=()=>{delete draft[selected];last=null;draw();q('calInfo').textContent=labels[selected]+'은 자동으로 감지합니다.'};
+    q('resetColors').onclick=()=>{for(const c of order)delete draft[c];last=null;selected='w';draw();q('calInfo').textContent='적용하면 보정값이 모두 지워져요.'};
+    q('applyColors').onclick=()=>{
+      profile=V.validProfile(draft);
+      let saved=true;try{localStorage.setItem(colorKey,JSON.stringify(profile))}catch{saved=false}
+      closeSheet();drawGrid();el('scanState','');
+      toast(saved?'색상 보정 적용 완료 · 회전 분석을 눌러 주세요.':'이번 실행에만 보정값을 적용했어요.');
+    };
+    draw();
+  }
   function editOne(i,proposed=null){
     video?.pause();
     const old=x.events[i],t=old?.t??video?.currentTime??x.events.at(-1)?.t??x.from;
@@ -546,7 +715,7 @@ const SolveUI=(()=>{
       <p>회전 여러 개를 띄어 써도 돼요. 시각순으로 정렬됩니다.</p>
       <div class="sa-pair">${old?button('delete','삭제','secondary',`data-val="${i}"`):button('close','취소')}${button('replace','확인','primary',`data-val="${i}"`)}</div>`);
     if(video){
-      const v=SolveCapture.duplicate(video,q('cut'));v.style.transform=x.mirror?'scaleX(-1)':'';
+      const v=SolveCapture.duplicate(video,q('cut'));orient(v,true);
       const loc=proposed?.i??(old?i:x.events.filter(e=>e.t<=moment).length);
       renderCube(q('before'),C.run(start(),seq(x.events.slice(0,loc))));
       const seekCut=value=>{
@@ -648,7 +817,7 @@ const SolveUI=(()=>{
       <div class="sa-pair sa-transport">${button('prev','이전')}${button('animate','재생','primary','id="sa-animate"')}${button('next','다음')}</div>
       <p class="sa-tiny">${mine?'같은 순번의 회전을 나란히 표시해요. ':''}${video&&timed?'영상은 내 풀이의 각 회전 시점에 맞춰요.':''}</p></section>`);
     const sync=q('sync')&&SolveCapture.duplicate(video,q('sync'));
-    if(sync)sync.style.transform=x.mirror?'scaleX(-1)':'';
+    if(sync)orient(sync,true);
     function show(k){
       const i=x.replay=clamp(k,0,max);q('position').value=i;
       function paint(name,t,p){
@@ -706,7 +875,7 @@ const SolveUI=(()=>{
     if(!video)return;
     video.pause();video.onerror=null;video.onloadedmetadata=null;
     if(!video.clip){URL.revokeObjectURL(video.src);video.removeAttribute('src');video.load()}
-    video=null;q('player')?.replaceChildren();if(q('media'))q('media').hidden=true;q('sync')?.remove();
+    video=null;q('player')?.replaceChildren();if(q('media'))q('media').hidden=true;q('sync')?.parentElement.remove();
     for(const k of ['file','camera'])if(q(k))q(k).value='';
     mediaMessage('');
   }
@@ -742,7 +911,7 @@ const SolveUI=(()=>{
         case 'reference':return comparison(false);
         case 'capture':
           video?.pause();
-          if(SolveCapture.available())return SolveCapture.open(useClip,mediaMessage);
+          if(SolveCapture.available())return SolveCapture.open(useClip,mediaMessage,profile);
           return act('native');
         case 'native':case 'file':{
           const input=q(op==='native'?'camera':'file');
@@ -774,15 +943,10 @@ const SolveUI=(()=>{
           }else x.active.push(i);
           faceButtons();drawGrid();return;
         case 'anchor':anchor();return drawGrid();
-        case 'locate':{
-          video.pause();const f=grab();
-          if(!f)return mediaMessage('첫 회전 직전 화면으로 이동해 주세요.');
-          const fit=V.locate(f,poseList());
-          if(!fit){q('align').open=true;q('signal').textContent='영역을 찾지 못했어요. 첫 회전 전 화면에서 보이는 면을 선택하고 파란 점을 맞추세요.';return}
-          x.active=[0,1,2];x.points=fit.points;anchor(true);faceButtons();drawGrid();
-          return toast('스크램블과 일치하는 스티커 '+fit.hits+'개를 찾았어요.');
-        }
-        case 'resetGrid':x.anchors=[];x.points=V.initial(q('grid').width,q('grid').height);return drawGrid();
+        case 'clockwise':case 'counterclock':return rotateVideo(op==='clockwise'?1:-1);
+        case 'calibrate':return calibrate();
+        case 'locate':return locateFrame();
+        case 'resetGrid':x.anchors=[];x.active=[0,1,2];faceButtons();x.points=V.initial(q('grid').width,q('grid').height);return drawGrid();
         case 'scan':case 'continue':return scan(op==='continue');
         case 'cancelScan':return cancelScan();
         case 'manual':return bulk(false);

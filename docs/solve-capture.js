@@ -9,6 +9,7 @@ const SolveCapture=(()=>{
     const session=active;
     if(!session)return;
     active=null;
+    if(session.previewFrame)cancelAnimationFrame(session.previewFrame);
     stopTracks(session.stream);
     if(session.request)session.cancel(session.request);
     session.preview.srcObject=null;
@@ -16,7 +17,7 @@ const SolveCapture=(()=>{
   }
   window.addEventListener('pagehide',close);
   document.addEventListener('visibilitychange',()=>{if(document.hidden&&active?.stream)active.finish()});
-  async function open(ready,error){
+  async function open(ready,error,profile={}){
     if(active)return;
     const dialog=document.createElement('dialog');
     dialog.className='sa-live';
@@ -43,7 +44,23 @@ const SolveCapture=(()=>{
       const ctx=canvas.getContext('2d',{alpha:false});
       lines.width=canvas.width;lines.height=canvas.height;
       lines.parentElement.style.setProperty('--aspect',w/h);
-      SolveVision.overlay(lines,SolveVision.initial(w,h),[0,1,2],[]);
+      const pts=SolveVision.initial(w,h),faces=[0,1,2],cells=SolveVision.grid(pts,faces);
+      SolveVision.overlay(lines,pts,faces,[]);
+      let lastColors=-Infinity;
+      function readColors(now){
+        if(active!==session)return;
+        if(now-lastColors>180&&preview.readyState>=2){
+          lastColors=now;
+          ctx.drawImage(preview,0,0,canvas.width,canvas.height);
+          const frame=ctx.getImageData(0,0,canvas.width,canvas.height);
+          const result=SolveVision.sample(frame,cells,SolveVision.makeModel(profile,frame,cells));
+          SolveVision.overlay(lines,pts,faces,[],result.sticker);
+          const colors=new Set(result.sticker.filter(c=>c>=0));
+          status.textContent=colors.size<3?'큐브 색이 잘 보이도록 가이드에 맞춰 주세요.':'색상 감지 '+result.n+'/27 · ?는 미판독 · 소리 없이 녹화';
+        }
+        session.previewFrame=requestAnimationFrame(readColors);
+      }
+      session.previewFrame=requestAnimationFrame(readColors);
       const frames=[];
       let start,pending=0,stopping=false,bytes=0,last=-Infinity,full=false;
       const useVideo=typeof preview.requestVideoFrameCallback==='function';
@@ -88,6 +105,8 @@ const SolveCapture=(()=>{
       status.textContent='미리보기 전에 녹화를 시작하세요. 소리는 녹음하지 않아요.';
       action.disabled=false;
       action.onclick=()=>{
+        cancelAnimationFrame(session.previewFrame);
+        SolveVision.overlay(lines,pts,faces,[]);
         action.textContent='녹화 끝';action.onclick=finish;cancel.textContent='버리기';
         session.request=request(record);
       };

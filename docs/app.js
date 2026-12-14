@@ -342,7 +342,7 @@ function settings(){
     <p>암기 완료 ${fmt(n)}개 · 북마크 ${fmt(Object.keys(state.saved).length)}개</p>
     <p>기록은 이 기기에 저장돼요. 앱을 삭제하거나 기기를 바꾸기 전에 백업하세요.</p>
     <div class="row">${btn('export',icon('save',18)+'백업 저장','secondary big')}${btn('import',icon('load',18)+'불러오기','secondary big')}</div>
-    <div class="notice"><h3>큐브노트 1.4.2</h3>
+    <div class="notice"><h3>큐브노트 1.4.3</h3>
     <div class="row">${btn('update',icon('redo',16)+'업데이트 확인','secondary')}${installed()?'':btn('install','홈 화면에 설치','secondary')}</div>
     <p>퍼즐 9종 · 세트 ${sets.length}개 · 케이스 ${fmt(library.length)}개<br>원본 공식 ${fmt(LIB.originalCount)}개 · ${LIB.date} 기준</p>
     <p>SpeedCubeDB의 Gil Zussman과 커뮤니티 기여자가 만든 자료를 사용한 개인 학습용 비공식 앱입니다. 원본과 실시간으로 동기화되지 않습니다.</p>
