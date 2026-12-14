@@ -4,6 +4,7 @@ const main = $('#main');
 const txt = (s='')=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 const fmt = n=>n.toLocaleString('ko-KR');
 const symbols = {
+  stats:'<path d="M3 3v18h18M8 16v-5m5 5V5m5 11V8"/>',
   eye:'<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>',
   eyeOff:'<path d="M3 3l18 18M9.5 5.3A10 10 0 0 1 12 5c6.5 0 10 7 10 7a19 19 0 0 1-3.2 4.1M6 7a18 18 0 0 0-4 5s3.5 7 10 7a10 10 0 0 0 5-1.3M10 10a3 3 0 0 0 4 4"/>',
   search:'<circle cx="10.8" cy="10.8" r="7.5"/><path d="m16.4 16.4 4.6 4.6"/>',
@@ -79,7 +80,7 @@ function ensureSet(s){
   return Promise.resolve();
 }
 const key='cubenote-v1';
-function defaults(){return {v:1,set:'OLL',done:{},saved:{},picks:{},size:1,dark:false,hide:false}}
+function defaults(){return {...studyDefaults(),v:1,set:'OLL',done:{},saved:{},picks:{},size:1,dark:false,hide:false}}
 function parseState(data) {
   if(data?.v!==1 || !data.done || !data.saved || !data.picks) throw Error();
   const v=defaults();
@@ -92,6 +93,7 @@ function parseState(data) {
   if([0,1,2].includes(data.size))v.size=data.size;
   v.dark=data.dark===true;
   v.hide=data.hide===true;
+  restoreStudy(v,data);
   return v;
 }
 let state=defaults();
@@ -137,16 +139,16 @@ function diagram(c){
   return `<svg class="diagram" viewBox="0 0 100 100" role="img" aria-label="${txt(c.name)} 모양">${content}</svg>`;
 }
 function formula(c){
-  const base=c.a[chosen(c)]?.[0];
-  return base?txt(base).replace(/\([^()]+\)/g,'<span class="moves">$&</span>'):'<small>이미 완성된 모양</small>';
+  const base=mainAlg(c);
+  return base?highlight(base):'<small>이미 완성된 모양</small>';
 }
 const savedBtn=c=>btn('star',icon('bookmark',21),'ib star '+(saved(c)?'filled':''),c.name+(saved(c)?' 북마크 해제':' 북마크'),c.id,`aria-pressed="${saved(c)}"`);
 const checkBtn=c=>btn('done',`<span class="checkbox">${icon('check',15)}</span>암기 완료`,'done '+(complete(c)?'yes':''),c.name+' 암기 완료',c.id,`role="checkbox" aria-checked="${complete(c)}"`);
 const label=c=>c.g||c.sub;
 // The preference is global. Each answer is opened only for this view.
 function answer(c,content,details=false){
-  if(!state.hide||!c.a.length)return content;
-  const title=details?'공식 '+c.a.length+'개 보기':'공식 보기';
+  if(!state.hide)return content;
+  const title=details?'공식 '+(c.a.length+Number(!!state.custom[c.id]))+'개 보기':'공식 보기';
   return `<details class="answer ${details?'all-answers':''}">
     <summary aria-label="${txt(c.name)} 공식 펼치기 또는 접기">
       <span>${icon('eye',17)}${title}</span><span>${icon('eyeOff',17)}다시 숨기기</span>
@@ -154,7 +156,7 @@ function answer(c,content,details=false){
 }
 function card(c,context=false){
   const tag =context?puzzleNames[c.parent.p]+' · '+c.parent.label:label(c);
-  const number=c.a.length;
+  const number=c.a.length+Number(!!state.custom[c.id]);
   const count=number?'공식 '+number+'개':'상세 보기';
   return `<article class="card ${complete(c)?'known':''}" data-case="${txt(c.id)}">
     <div class="cardmain"><div class="figure">${diagram(c)}</div>
@@ -203,15 +205,16 @@ function empty(title,desc,k='book'){
   return `<div class="empty">${icon(k,36)}<h3>${title}</h3><p>${desc}</p></div>`;
 }
 function render(){
-  $('nav').innerHTML=[['home','book','공식 모음'],['train','train','암기 연습'],['saved','bookmark','북마크']].map(([v,k,t])=>btn('tab',icon(k,21)+t,tab===v?'active':'','',v)).join('');
+  $('nav').innerHTML=[['home','book','공식 모음'],['train','train','암기 연습'],['saved','bookmark','북마크'],['stats','stats','학습 통계']].map(([v,k,t])=>btn('tab',icon(k,21)+t,tab===v?'active':'','',v)).join('');
   $('#actions').innerHTML=(installed()?'':btn('install',icon('save',16)+'설치','install','홈 화면에 설치'))+pict('search','search','공식 검색')+pict('settings','settings','설정');
   const oldScroll=$('.scroller')?.scrollLeft||0;
   const list=baseCases();
   let body='';
   if(tab==='home')body=cover()+setRow();
   else if(tab==='train')body=practiceView();
+  else if(tab==='stats')body=statsView();
   else body='<h1 class="pageTitle">북마크</h1>';
-  if(tab!=='train'){
+  if(tab==='home'||tab==='saved'){
     const filtered=list.filter(c=>filter==='all'||complete(c)===(filter==='done'));
     body+=filters(list);
     if(!filtered.length){
@@ -221,6 +224,7 @@ function render(){
     }else body+=`<div class="cards">${filtered.slice(0,limit).map(c=>card(c,tab==='saved')).join('')}</div>`+more(filtered.length,limit);
   }
   main.innerHTML=body;
+  bindQuiz();
   const scroller=$('.scroller');
   if(scroller){
     scroller.scrollLeft=oldScroll;
@@ -232,32 +236,10 @@ function render(){
 function more(total,shown,act='more'){
   return total>shown?btn(act,`더 보기 · ${fmt(shown)} / ${fmt(total)} ${icon('down',16)}`,'more'):'';
 }
-function setupDetails(c){
+function setupDetails(c,turn=0,open=false){
   if(!c.s)return '';
-  return `<details class="setup"><summary>세팅 공식 ${icon('down',17)}</summary><div class="algorithm">${txt(c.s)}</div></details>`;
-}
-function practiceView(){
-  if(!drill){
-    const n=current.cases.length,d=progress(current),star=current.cases.filter(saved).length;
-    const pools=[['miss','미암기',n-d],['all','전체',n],['done','암기 완료',d],['saved','북마크',star]];
-    const count=pools.find(p=>p[0]===drillPool)[2];
-    return cover()+setRow()+`<section class="practice"><h2>암기 연습</h2><p>그림을 보고 공식을 떠올린 뒤 정답을 확인하세요.</p>
-    <div class="choices">${pools.map(([id,name,num])=>btn('pool',name+' '+fmt(num),drillPool===id?'on':'','',id)).join('')}</div>
-    ${btn('start',icon('play',16)+(count?Math.min(count,10)+'문제 시작하기':'연습할 케이스가 없어요'),'primary','','',!count?'disabled':'')}</section>`;
-  }
-  const {items,i,shown,score}=drill;
-  const c=items[i];
-  if(!c)return `<section class="practice"><div class="success">${icon('check',34)}</div><h2>연습을 마쳤어요</h2><p>${items.length}개 중 ${score}개를 기억했어요.</p>${btn('end','연습으로 돌아가기','primary')}</section>`;
-  return `<section class="practice quiz"><div class="row"><b>${txt(current.label)} 연습　${i+1} / ${items.length}</b>${btn('end','연습 종료','secondary')}</div>
-    ${diagram(c)}<h2>${txt(c.name)}</h2>
-    ${shown?`<div class="algorithm solution">${formula(c)}</div><p>선택한 결과로 암기 체크가 업데이트돼요.</p>
-    <div class="row">${btn('grade','다시 외울게요','secondary big','','no')}${btn('grade','기억했어요','primary','','yes')}</div>`:
-    `<p>이 케이스의 공식을 떠올려 보세요.</p>${setupDetails(c)}${btn('show','공식 확인','primary')}`}</section>`;
-}
-function begin(){
-  const items=current.cases.filter(c=>drillPool==='all'||(drillPool==='saved'?saved(c):complete(c)===(drillPool==='done')));
-  for(let i=items.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[items[i],items[j]]=[items[j],items[i]]}
-  drill={items:items.slice(0,10),i:0,shown:false,score:0};
+  const setup=c.s+(turn?' '+auf[turn]:'');
+  return `<details class="setup" ${open?'open':''}><summary>세팅 공식 ${icon('down',17)}</summary><div class="algorithm">${txt(setup)}</div></details>`;
 }
 let previousFocus, previousScroll=0;
 function sheet(title,body,big=false){
@@ -270,6 +252,9 @@ function sheet(title,body,big=false){
   $('.sheetbar button').focus({preventScroll:true});
 }
 function closeSheet(){
+  if(panel==='player'&&playerFromDetail){detailView();if($('.all-answers'))$('.all-answers').open=true;return}
+  if(panel==='edit'||panel==='compare'){detailView();return}
+  if(parentPanel==='notebook'){parentPanel='';notebook();return}
   if(parentPanel==='search'){
     parentPanel=''; showSearch(false); $('.sheetbody').scrollTop=previousScroll;return;
   }
@@ -296,11 +281,14 @@ function detailView(){
   const c=subject;
   panel='detail';
   const heading=[puzzleNames[c.parent.p],c.parent.label,c.sub,c.g].filter(Boolean).map(txt).join(' · ');
-  const algs=c.a.map(([alg,pos],i)=>`<div class="option ${i===chosen(c)?'selected':''}">${btn('pick',`<small>${txt(formulaNotes[pos]||pos||'공식 '+(i+1))} ${i===chosen(c)?' · 대표 공식 '+icon('check',14):''}</small><span class="algorithm">${txt(alg)}</span>`,'pick','',i,`aria-pressed="${i===chosen(c)}"`)}${pict('copy','copy','공식 '+(i+1)+' 복사',i)}</div>`).join('');
+  const list=c.a.map(([alg,pos],i)=>[alg,pos,i]);
+  if(state.custom[c.id])list.unshift([state.custom[c.id],'내 공식',-1]);
+  const algs=list.map(([alg,pos,i])=>`<div class="option ${i===chosen(c)?'selected':''}">${btn('pick',`<small>${txt(formulaNotes[pos]||pos||'공식 '+(i+1))} ${i===chosen(c)?' · 대표 공식 '+icon('check',14):''}</small><span class="algorithm">${highlight(alg)}</span>`,'pick','',i,`aria-pressed="${i===chosen(c)}"`)}${pict('copy','copy',(i===-1?'내 공식':'공식 '+(i+1))+' 복사',i)}</div>`).join('');
   sheet(txt(c.name),`<div class="preview"><p>${heading}</p>${diagram(c)}
     <div class="row">${checkBtn(c)}${savedBtn(c)}</div></div>
+    ${caseExtras(c)}
     ${setupDetails(c)}
-    ${algs?answer(c,`<h3>공식 ${c.a.length}개</h3><p>공식을 누르면 목록과 연습에 사용할 대표 공식으로 저장돼요.</p>${algs}`,true):'<p>이미 정사각형이므로 회전할 필요가 없어요.</p>'}`);
+    ${algs?answer(c,`${state.notes[c.id]?'<p class="my-note">'+txt(state.notes[c.id])+'</p>':''}${canPlay(c)?playButton(c):''}<h3>공식 ${list.length}개</h3><p>공식을 누르면 목록과 연습에 사용할 대표 공식으로 저장돼요.</p>${algs}`,true):answer(c,(state.notes[c.id]?'<p class="my-note">'+txt(state.notes[c.id])+'</p>':'')+'<p>이미 정사각형이므로 회전할 필요가 없어요.</p>')}`);
 }
 const norm=t=>t.toLowerCase().replace(/[\s×·_-]/g,'').replace(/(\D)0(\d)/g,'$1$2').replace(/[′’]/g,"'");
 function results(){
@@ -312,7 +300,7 @@ function results(){
       const code=norm(c.n);
       if(code===key||norm(c.parent.label+c.n)===key)matches.push(c);
       else if(norm([c.parent.p,c.parent.label,c.n,c.sub,c.g,searchAlias(c.g),puzzleNames[c.parent.p],c.parent.desc].join(' ')).includes(key))partial.push(c);
-      else if(c.a.some(([a])=>norm(a).includes(key)))other.push(c);
+      else if(norm((state.custom[c.id]||'')+' '+(state.notes[c.id]||'')).includes(key)||c.a.some(([a])=>norm(a).includes(key)))other.push(c);
     }
     matches.push(...partial,...other);
   }
@@ -333,11 +321,15 @@ function settings(){
     <div class="choices">${['작게','기본','크게'].map((v,i)=>btn('size',v,i===state.size?'on':'','',i)).join('')}</div>
     <div class="example algorithm">R U R' U' F2 R U2 R'</div>
     ${btn('dark',`다크 모드<span class="switch ${state.dark?'on':''}"></span>`,'setting','','',`role="switch" aria-checked="${state.dark}"`)}
+    ${switchRow('triggers','자주 쓰는 동작 묶음에 색 넣기')}
+    <h3>복습 일정</h3>
+    <p>처음 외우면 하루 뒤에 복습해요. 복습일에 맞히면 다음 간격이 3일, 7일, 14일, 30일로 늘어나요. 같은 날 여러 번 맞혀도 단계는 한 번만 올라가요.</p>
+    <p>틀린 문제는 오답 노트에 들어가요. 다시 맞히면 다음 날부터 복습해요.</p>
     <h3>내 학습 기록</h3>
     <p>암기 완료 ${fmt(n)}개 · 북마크 ${fmt(Object.keys(state.saved).length)}개</p>
     <p>기록은 이 기기에 저장돼요. 앱을 삭제하거나 기기를 바꾸기 전에 백업하세요.</p>
     <div class="row">${btn('export',icon('save',18)+'백업 저장','secondary big')}${btn('import',icon('load',18)+'불러오기','secondary big')}</div>
-    <div class="notice"><h3>큐브노트 1.0.3</h3>
+    <div class="notice"><h3>큐브노트 1.1.0</h3>
     <div class="row">${btn('update',icon('redo',16)+'업데이트 확인','secondary')}${installed()?'':btn('install','홈 화면에 설치','secondary')}</div>
     <p>퍼즐 9종 · 세트 ${sets.length}개 · 케이스 ${fmt(library.length)}개<br>원본 공식 ${fmt(LIB.originalCount)}개 · ${LIB.date} 기준</p>
     <p>SpeedCubeDB의 Gil Zussman과 커뮤니티 기여자가 만든 자료를 사용한 개인 학습용 비공식 앱입니다. 원본과 실시간으로 동기화되지 않습니다.</p>
@@ -362,7 +354,7 @@ window.importFile=raw=>{
 $('#upload').onchange=async e=>{
   const file=e.target.files[0];e.target.value='';
   if(!file)return;
-  if(file.size>2048000)return toast('파일이 너무 큽니다.');
+  if(file.size>8388608)return toast('파일이 너무 큽니다.');
   try{window.importFile(await file.text())}catch{toast('파일을 읽을 수 없어요.')}
 };
 async function copy(alg){
@@ -385,13 +377,15 @@ function flip(field,id){
   save();
 }
 function refreshStatus(field,id){
-  flip(field,id);
+  if(field==='done'){markProgress(byId.get(id),!complete(byId.get(id)));save()}
+  else flip(field,id);
   const c=byId.get(id);
   if(panel==='detail'){
+    $('.study-note').outerHTML=progressNote(c);
     const b=field==='done'?$('.preview .done'):$('.preview .star');
     b.outerHTML=field==='done'?checkBtn(c):savedBtn(c);
   }
-  if((field==='done'&&filter!=='all')||(field==='saved'&&tab==='saved')||tab==='train')return render();
+  if((field==='done'&&filter!=='all')||(field==='saved'&&tab==='saved')||tab==='train'||tab==='stats')return render();
   const a=document.querySelector('article[data-case="'+id+'"]');
   if(a)a.outerHTML=card(c,tab==='saved');
   if(field==='done'&&tab==='home')$('.hero').outerHTML=cover();
@@ -400,7 +394,7 @@ let waiting=false;
 async function action(act,val){
   if(waiting)return;
   let needed=[];
-  if(act==='search')needed=sets;
+  if(act==='search'||(act==='tab'&&val==='stats'))needed=sets;
   if(act==='tab'&&val==='saved')needed=sets.filter(s=>s.cases.some(saved));
   if(act==='set')needed=[bySet.get(val)];
   if(act==='confirm')needed=[bySet.get(pending.set)];
@@ -430,35 +424,33 @@ async function action(act,val){
     case 'more':limit+=48;render();break;
     case 'moreResults':qLimit+=40;results();break;
     case 'detail':
+      if(panel==='notebook')parentPanel='notebook';
       if(panel==='search'){parentPanel='search';previousScroll=$('.sheetbody').scrollTop}
       subject=byId.get(val);detailView();break;
     case 'close':closeSheet();break;
     case 'pick':{
       state.picks[subject.id]=Number(val); save();
       const y=$('.sheetbody').scrollTop;
-      const setupOpen=$('.sheetbody details:not(.answer)')?.open;
+      const setupOpen=$('.sheetbody .setup')?.open;
       detailView();
       if($('.all-answers'))$('.all-answers').open=true;
-      if(setupOpen)$('.sheetbody details:not(.answer)').open=true;
+      if(setupOpen)$('.sheetbody .setup').open=true;
       $('.sheetbody').scrollTop=y;render();toast('대표 공식으로 저장했어요.');break;
     }
-    case 'copy':await copy(subject.a[val][0]);break;
+    case 'copy':await copy(val==='-1'?state.custom[subject.id]:expandedNotation(subject.a[val][0]));break;
     case 'settings':settings();break;
     case 'size':state.size=Number(val);save();theme();settings();break;
     case 'dark':state.dark=!state.dark;save();theme();settings();break;
     case 'search':q='';qLimit=40;showSearch();break;
-    case 'pool':drillPool=val;render();break;
+    case 'pool':drillPool=val;render();if(val==='select')selectCases();break;
     case 'start':begin();render();window.scrollTo(0,0);break;
-    case 'show':drill.shown=true;render();break;
-    case 'grade':{
-      const c=drill.items[drill.i++];
-      if(val==='yes'){state.done[c.id]=true;drill.score++}else delete state.done[c.id];
-      save();drill.shown=false;render();window.scrollTo(0,0);break;
-    }
+    case 'show':reveal();break;
+    case 'grade':grade(val==='yes');break;
     case 'end':drill=null;render();break;
     case 'export':exportFile();break;
     case 'import':if(window.CubeAndroid)CubeAndroid.restore();else $('#upload').click();break;
     case 'confirm':state=pending;pending=null;save();current=bySet.get(state.set);theme();closeSheet();go('home');toast('학습 기록을 불러왔어요.');break;
+    default:studyAction(act,val);break;
   }
 }
 document.addEventListener('click',e=>{
