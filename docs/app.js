@@ -4,6 +4,7 @@ const main = $('#main');
 const txt = (s='')=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 const fmt = n=>n.toLocaleString('ko-KR');
 const symbols = {
+  folder:'<path d="M3 6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/>',
   stats:'<path d="M3 3v18h18M8 16v-5m5 5V5m5 11V8"/>',
   eye:'<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>',
   eyeOff:'<path d="M3 3l18 18M9.5 5.3A10 10 0 0 1 12 5c6.5 0 10 7 10 7a19 19 0 0 1-3.2 4.1M6 7a18 18 0 0 0-4 5s3.5 7 10 7a10 10 0 0 0 5-1.3M10 10a3 3 0 0 0 4 4"/>',
@@ -252,6 +253,7 @@ function sheet(title,body,big=false){
   $('.sheetbar button').focus({preventScroll:true});
 }
 function closeSheet(){
+  if(panel==='folderEdit'||panel==='folderDelete'){folderSheet();return}
   if(panel==='player'&&playerFromDetail){detailView();if($('.all-answers'))$('.all-answers').open=true;return}
   if(panel==='edit'||panel==='compare'){detailView();return}
   if(parentPanel==='notebook'){parentPanel='';notebook();return}
@@ -325,11 +327,12 @@ function settings(){
     <h3>복습 일정</h3>
     <p>처음 외우면 하루 뒤에 복습해요. 복습일에 맞히면 다음 간격이 3일, 7일, 14일, 30일로 늘어나요. 같은 날 여러 번 맞혀도 단계는 한 번만 올라가요.</p>
     <p>틀린 문제는 오답 노트에 들어가요. 다시 맞히면 다음 날부터 복습해요.</p>
+    <p>힌트로 푼 문제는 오늘 복습 목록 앞에 남아요. 힌트 없이 맞히면 암기 단계가 올라가요. 이름 퀴즈와 양면 연습은 정답률에 포함되며 암기 체크를 바꾸지 않아요.</p>
     <h3>내 학습 기록</h3>
     <p>암기 완료 ${fmt(n)}개 · 북마크 ${fmt(Object.keys(state.saved).length)}개</p>
     <p>기록은 이 기기에 저장돼요. 앱을 삭제하거나 기기를 바꾸기 전에 백업하세요.</p>
     <div class="row">${btn('export',icon('save',18)+'백업 저장','secondary big')}${btn('import',icon('load',18)+'불러오기','secondary big')}</div>
-    <div class="notice"><h3>큐브노트 1.1.0</h3>
+    <div class="notice"><h3>큐브노트 1.2.0</h3>
     <div class="row">${btn('update',icon('redo',16)+'업데이트 확인','secondary')}${installed()?'':btn('install','홈 화면에 설치','secondary')}</div>
     <p>퍼즐 9종 · 세트 ${sets.length}개 · 케이스 ${fmt(library.length)}개<br>원본 공식 ${fmt(LIB.originalCount)}개 · ${LIB.date} 기준</p>
     <p>SpeedCubeDB의 Gil Zussman과 커뮤니티 기여자가 만든 자료를 사용한 개인 학습용 비공식 앱입니다. 원본과 실시간으로 동기화되지 않습니다.</p>
@@ -370,6 +373,7 @@ async function copy(alg){
 }
 function resetFilters(){group=sub='';limit=18;filter='all'}
 function go(to){
+  if(drill)rememberSession();
   tab=to;drill=null;resetFilters();render();window.scrollTo(0,0);
 }
 function flip(field,id){
@@ -394,7 +398,9 @@ let waiting=false;
 async function action(act,val){
   if(waiting)return;
   let needed=[];
-  if(act==='search'||(act==='tab'&&val==='stats'))needed=sets;
+  if(['search','folders','resume'].includes(act)||(act==='tab'&&val==='stats'))needed=sets;
+  if(act==='mode'&&val==='sides')needed=[bySet.get('PLL')];
+  if(act==='start'&&practiceMode==='identify'&&current.cases.length<4)needed=sets.filter(s=>s.p===current.p);
   if(act==='tab'&&val==='saved')needed=sets.filter(s=>s.cases.some(saved));
   if(act==='set')needed=[bySet.get(val)];
   if(act==='confirm')needed=[bySet.get(pending.set)];
@@ -414,6 +420,8 @@ async function action(act,val){
     case 'puzzle':sheetPuzzle=current.p;setSheet();break;
     case 'choosePuzzle':sheetPuzzle=val;setSheet();break;
     case 'set':
+      folderIndex=-1;
+      if(practiceMode==='sides'&&val!=='PLL')practiceMode='recall';
       if(panel)closeSheet();current=bySet.get(val);state.set=val;save();go(tab);break;
     case 'type':typeSheet();break;
     case 'sub':sub=val;group='';limit=18;filter='all';render();typeSheet();break;
@@ -443,13 +451,13 @@ async function action(act,val){
     case 'dark':state.dark=!state.dark;save();theme();settings();break;
     case 'search':q='';qLimit=40;showSearch();break;
     case 'pool':drillPool=val;render();if(val==='select')selectCases();break;
-    case 'start':begin();render();window.scrollTo(0,0);break;
+    case 'start':practiceStart(trainingList(),state.length,practiceMode,drillPool==='due'&&!activeFolder());render();window.scrollTo(0,0);break;
     case 'show':reveal();break;
-    case 'grade':grade(val==='yes');break;
-    case 'end':drill=null;render();break;
+    case 'grade':advanceQuestion(val==='yes');break;
+    case 'end':state.session=null;save();drill=null;render();window.scrollTo(0,0);break;
     case 'export':exportFile();break;
     case 'import':if(window.CubeAndroid)CubeAndroid.restore();else $('#upload').click();break;
-    case 'confirm':state=pending;pending=null;save();current=bySet.get(state.set);theme();closeSheet();go('home');toast('학습 기록을 불러왔어요.');break;
+    case 'confirm':drill=null;folderIndex=-1;practiceMode='recall';state=pending;pending=null;save();current=bySet.get(state.set);theme();closeSheet();go('home');toast('학습 기록을 불러왔어요.');break;
     default:studyAction(act,val);break;
   }
 }
@@ -462,7 +470,7 @@ document.addEventListener('click',e=>{
 });
 window.back=()=>{
   if(panel)closeSheet();
-  else if(drill){drill=null;render()}
+  else if(drill)pausePractice();
   else if(tab!=='home')go('home');
   else if(filter!=='all'||group||sub){resetFilters();render()}
   else return false;

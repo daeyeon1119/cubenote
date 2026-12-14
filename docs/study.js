@@ -7,9 +7,10 @@ function today(){
 const intervals=[1,3,7,14,30];
 const options={rotate:false,timing:false,openSetup:false,retry:true,triggers:true};
 function studyDefaults(){
-  return {reviews:{},days:{},selected:{},notes:{},custom:{},goal:10,length:10,options:{...options}};
+  return {folders:[],session:null,reviews:{},days:{},selected:{},notes:{},custom:{},goal:10,length:10,options:{...options}};
 }
 function restoreStudy(v,data){
+  restorePractice(v,data);
   const num=x=>Number.isSafeInteger(x)&&x>=0&&x<=1e12?x:0;
   const clean=(row,fields)=>Object.fromEntries(fields.map(k=>[k,num(row?.[k])]));
   for(const k in options)if(typeof data.options?.[k]==='boolean')v.options[k]=data.options[k];
@@ -28,7 +29,7 @@ function restoreStudy(v,data){
     }
     if(data.picks[id]===-1&&v.custom[id])v.picks[id]=-1;
     if(data.reviews?.[id]){
-      const r=clean(data.reviews[id],['tries','wrong','stage','due','best','learned','missed']);
+      const r=clean(data.reviews[id],['tries','wrong','stage','due','best','learned','missed','confused','assisted','helped']);
       r.stage=Math.min(r.stage,intervals.length);
       r.due=Math.min(r.due,99999);
       v.reviews[id]=r;
@@ -37,10 +38,11 @@ function restoreStudy(v,data){
     }
   }
 }
-const blankReview=()=>({tries:0,wrong:0,stage:0,due:0,best:0,learned:0,missed:0});
+const blankReview=()=>({tries:0,wrong:0,stage:0,due:0,best:0,learned:0,missed:0,confused:0,assisted:0,helped:0});
 const blankDay=()=>({tries:0,ok:0,learned:0,timed:0,ms:0,solve:0,solves:0});
 const selectedCase=c=>!!state.selected[c.id];
-const incorrect=c=>!!state.reviews[c.id]?.missed;
+const lastMistake=c=>Math.max(state.reviews[c.id]?.missed||0,state.reviews[c.id]?.confused||0);
+const incorrect=c=>!!lastMistake(c);
 const due=c=>!!state.reviews[c.id]?.due&&state.reviews[c.id].due<=today();
 function studyStatus(c){
   const r=state.reviews[c.id];
@@ -53,14 +55,17 @@ function markProgress(c,ok,graded=false){
   const d=state.days[day]??=blankDay();
   if(graded){
     r.tries++;d.tries++;
-    if(ok)d.ok++;else{r.wrong++;r.missed=Date.now()}
+    if(ok&&!drill.hint)d.ok++;
+    if(!ok){r.wrong++;r.missed=Date.now()}
     if(drill.ms!=null){d.timed++;d.ms+=drill.ms}
     if(drill.solve!=null){
       d.solve+=drill.solve;d.solves++;
       r.best=Math.min(r.best||Infinity,drill.solve);
     }
   }
+  if(ok&&graded&&drill.hint){r.helped++;r.due=day;return}
   if(ok){
+    r.assisted=0;r.confused=0;
     if(!r.learned){d.learned++;r.learned=day}
     if(!r.stage||r.due<=day){
       r.stage=Math.min(r.stage+1,intervals.length);
@@ -76,8 +81,8 @@ function markProgress(c,ok,graded=false){
 function seconds(ms){return (ms/1000).toFixed(2)+'초'}
 function progressNote(c){
   const r=state.reviews[c.id];
-  const when=r?.due>today()?' · '+(r.due-today())+'일 뒤 복습':'';
-  return `<div class="study-note"><b>${studyStatus(c)}</b>${when}${r?.tries?' · 정답 '+(r.tries-r.wrong)+'/'+r.tries:''}${r?.best?' · 최고 '+seconds(r.best):''}</div>`;
+  const when=r?.assisted?' · 힌트 복습':r?.due>today()?' · '+(r.due-today())+'일 뒤 복습':'';
+  return `<div class="study-note"><b>${studyStatus(c)}</b>${when}${r?.tries?' · 정답 '+(r.tries-r.wrong-(r.helped||0))+'/'+r.tries:''}${r?.best?' · 최고 '+seconds(r.best):''}</div>`;
 }
 const pools={miss:'미암기',all:'전체',done:'암기 완료',saved:'북마크',due:'복습 필요',wrong:'오답',select:'직접 선택'};
 function poolOf(id,list=current.cases){
@@ -85,21 +90,6 @@ function poolOf(id,list=current.cases){
 }
 const rotatable=c=>/^[23]/.test(c.pic)&&['3x3','2x2'].includes(c.parent.p);
 const switchRow=(key,text,disabled=false)=>btn('option',text+`<span class="switch ${state.options[key]&&!disabled?'on':''}"></span>`,'setting','',key,`role="switch" aria-checked="${state.options[key]&&!disabled}" ${disabled?'disabled':''}`);
-function practiceOptions(){
-  const list=poolOf(drillPool),n=list.length,canTurn=current.cases.some(rotatable);
-  const amount=state.length?Math.min(n,state.length)+'문제':'무제한 연습';
-  return cover()+setRow()+`<section class="practice config">
-    <div class="row"><h2>암기 연습</h2>${btn('selectCases',icon('check',16)+'케이스 고르기','textlink')}</div>
-    <div class="choices pools">${Object.entries(pools).map(([id,name])=>btn('pool',name+' <b>'+fmt(poolOf(id).length)+'</b>',drillPool===id?'on':'','',id)).join('')}</div>
-    <h3>문제 수</h3><div class="choices lengths">${[10,20,50,0].map(k=>btn('length',k?k+'개':'무제한',state.length===k?'on':'','',k)).join('')}</div>
-    ${switchRow('rotate','랜덤 방향 · AUF',!canTurn)}
-    ${!canTurn?'<p>윗면 그림이 있는 2×2·3×3 세트에서 사용할 수 있어요.</p>':''}
-    ${switchRow('timing','인식 시간 측정')}
-    ${switchRow('openSetup','세팅 공식 펼쳐 두기',!current.cases.some(c=>c.s))}
-    ${switchRow('retry','틀린 문제 다시 출제')}
-    <div class="start-row">${btn('start',icon('play',16)+(n?amount+' 시작하기':'연습할 케이스가 없어요'),'primary','','',!n?'disabled':'')}</div>
-  </section>`;
-}
 let draft,selectLimit;
 function selectCases(){
   draft=new Set(poolOf('select'));selectLimit=40;panel='selection';
@@ -127,43 +117,30 @@ function shuffled(list){
   for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}
   return a;
 }
-function begin(list=poolOf(drillPool),length=state.length){
-  if(!list.length)return;
-  const items=shuffled(list).slice(0,length||list.length);
-  drill={items,initial:list,endless:!length,i:0,score:0,repeat:new Set(),shown:false,total:0,measured:0};
-  nextQuestion();
-}
 function nextQuestion(){
   const d=drill;
   if(d.endless&&d.i===d.items.length){
-    d.items=shuffled(d.initial);d.i=0;d.repeat.clear();
+    d.items=d.mode==='focus'?alternate(d.initial,d.initial.length,d.items.at(-1)):shuffled(d.initial);
+    d.i=0;d.repeat.clear();
   }
   const c=d.items[d.i];
   d.random=!!(c&&state.options.rotate&&rotatable(c));
   d.turn=d.random?Math.floor(Math.random()*4):0;
   d.shown=false;d.ms=null;d.solve=null;d.solveStart=null;
   d.elapsed=0;d.run=null;d.ready=false;d.setup=state.options.openSetup;
-}
-function grade(ok){
-  const d=drill,c=d.items[d.i];
-  if(!d.shown||!c)return;
-  markProgress(c,ok,true);
-  if(d.ms!=null){d.measured++;d.total+=d.ms}
-  if(ok)d.score++;
-  else if(state.options.retry&&!d.repeat.has(c)){
-    d.repeat.add(c);d.items.splice(d.i+3,0,c);
-  }
-  d.i++;d.answered=(d.answered||0)+1;
-  save();nextQuestion();render();window.scrollTo(0,0);
+  d.hint=0;d.pick=null;
+  d.choices=c&&d.mode!=='recall'?choicesFor(c,d):[];
+  rememberSession();
 }
 function practiceView(){
-  if(!drill)return practiceOptions();
+  if(!drill)return trainingOptions();
   const {items,i,shown,score,turn,random,endless,answered=0}=drill;
   const c=items[i];
   if(!c)return `<section class="practice"><div class="success">${icon('check',34)}</div><h2>연습을 마쳤어요</h2><p>${answered}문제 중 ${score}개 정답 · ${pct(score,answered)}%${drill.measured?'<br>평균 인식 '+seconds(drill.total/drill.measured):''}</p>${btn('end','연습으로 돌아가기','primary')}</section>`;
+  if(drill.mode!=='recall')return recognitionView(c);
   const prefix=turn?`<b class="auf">${unturn(turn)}</b> `:'';
   const note=state.notes[c.id];
-  return `<section class="practice quiz"><div class="row"><b>${txt(c.parent.label)} 연습　${answered+1} / ${endless?'∞':items.length}</b>${btn('end','연습 종료','secondary')}</div>
+  return `<section class="practice quiz">${quizHeader(c)}
     <div class="question" style="--turn:${turn*90}deg">${diagram(c)}</div>
     <h2>${random&&!shown?'랜덤 방향':txt(c.name)}</h2>
     ${shown?`<div class="algorithm solution">${prefix}${formula(c)}</div>
@@ -171,9 +148,10 @@ function practiceView(){
     ${note?'<p class="my-note">'+txt(note)+'</p>':''}
     <div class="results-time">${[drill.ms!=null?'인식 '+seconds(drill.ms):'',drill.solve!=null?'실물 '+seconds(drill.solve):''].filter(Boolean).join(' · ')}</div>
     ${canPlay(c)?playButton(c,turn):''}
-    <div class="row grades">${btn('grade','다시 외울게요','secondary big','','no')}${btn('grade','기억했어요','primary','','yes')}</div>`:
+    <div class="row grades">${btn('grade','다시 외울게요','secondary big','','no')}${btn('grade',drill.hint?'힌트로 풀었어요':'기억했어요','primary','','yes')}</div>`:
     `<p>${state.options.timing?'<span id="recognition"></span>':'그림을 보고 공식을 떠올려 보세요.'}</p>
     ${setupDetails(c,turn,drill.setup)}
+    ${hintPanel(c)}
     ${btn('show','공식 확인','primary')}
     ${btn('solve','실물 타이머 시작','secondary solve')}
     ${state.options.timing?'<p>세팅을 열거나 타이머를 쓰는 동안 인식 측정이 멈춰요.</p>':''}`}</section>`;
@@ -189,14 +167,20 @@ function tick(){
   const value=d.elapsed+(d.run==null?0:now-d.run);
   if($('#recognition'))$('#recognition').textContent=(active?'인식 ':'인식 대기 ')+seconds(value);
   const button=$('.solve');
+  if(!button)return;
   if(d.solveStart!=null)button.textContent='정지　'+seconds(now-d.solveStart);
   else if(d.solve!=null)button.textContent='실물 '+seconds(d.solve)+' · 다시 측정';
 }
 function bindQuiz(){
   clearInterval(tickHandle);
+  const anchor=$('#anchor');
+  if(anchor)anchor.onchange=()=>{focusId=anchor.value;render()};
   if(!drill||drill.shown||!$('.quiz'))return;
   const d=drill,setup=$('.quiz .setup');
-  if(setup)setup.ontoggle=()=>{d.setup=setup.open;tick()};
+  if(setup)setup.ontoggle=()=>{
+    if(drill!==d||!setup.isConnected)return;
+    d.setup=setup.open;tick();rememberSession();
+  };
   const start=()=>{
     if(drill!==d||d.shown||!$('.quiz'))return;
     d.ready=true;tick();clearInterval(tickHandle);tickHandle=setInterval(tick,90);
@@ -206,11 +190,7 @@ function bindQuiz(){
 }
 document.addEventListener('visibilitychange',()=>{if(typeof drill!=='undefined'&&drill)tick()});
 function reveal(){
-  const d=drill,now=performance.now();
-  if(d.solveStart!=null)d.solve=Math.round(now-d.solveStart);
-  const elapsed=d.elapsed+(d.run!=null?now-d.run:0);
-  if(state.options.timing&&elapsed>0)d.ms=Math.round(elapsed);
-  d.shown=true;render();
+  stopRecognition();drill.shown=true;rememberSession();render();
 }
 
 function streak(){
@@ -253,7 +233,7 @@ function statsView(){
 }
 function notebook(){
   panel='notebook';
-  const list=poolOf('wrong',library).sort((a,b)=>state.reviews[b.id].missed-state.reviews[a.id].missed);
+  const list=poolOf('wrong',library).sort((a,b)=>lastMistake(b)-lastMistake(a));
   sheet('오답 노트',list.length?`<p>최근 틀린 순서예요. 다시 맞히면 목록에서 빠져요.</p>
     ${btn('review',list.length+'개 오답 연습','primary','','wrong')}${rankedCases(list,'wrong')}`:empty('남은 오답이 없어요','다시 외울게요를 누른 문제가 여기에 모여요.','check'));
 }
@@ -296,27 +276,19 @@ let comparison;
 function compareCases(other){
   const c=subject;
   panel='compare';
-  const distance=b=>{
-    if(!c.pic.startsWith('cases/')&&b.pic.length===c.pic.length){
-      let n=0;
-      for(let i=1;i<c.pic.length;i++)if(c.pic[i]!==b.pic[i])n++;
-      return n;
-    }
-    return +(b.g!==c.g)*2+ +(b.sub!==c.sub);
-  };
-  const candidates=c.parent.cases.filter(b=>b!==c).map(b=>[distance(b),b]).sort((a,b)=>a[0]-b[0]);
-  comparison=other||candidates[0][1];
+  const candidates=similarCases(c);
+  comparison=other||candidates[0];
   const tile=b=>`<div><h3>${txt(b.name)}</h3>${diagram(b)}<p>${txt(label(b))}</p>${answer(b,`<div class="algorithm">${formula(b)}</div>`)}</div>`;
   sheet('케이스 비교',`<label for="compareTo">비교할 케이스</label>
-    <select id="compareTo">${candidates.map(([,b])=>`<option value="${txt(b.id)}" ${comparison===b?'selected':''}>${txt(b.name+' · '+label(b))}</option>`).join('')}</select>
+    <select id="compareTo">${candidates.map(b=>`<option value="${txt(b.id)}" ${comparison===b?'selected':''}>${txt(b.name+' · '+label(b))}</option>`).join('')}</select>
     <div class="comparison">${tile(c)}${tile(comparison)}</div>
     <div class="row">${btn('returnDetail','돌아가기','secondary big')}${btn('practicePair','둘만 연습','primary')}</div>`);
   $('#compareTo').onchange=e=>compareCases(byId.get(e.target.value));
 }
-function launchSession(list){
+function launchSession(list,priority=false){
   if(!list.length)return;
   parentPanel='';panel='';closeSheet();
-  tab='train';resetFilters();begin(list,list.length);render();window.scrollTo(0,0);
+  tab='train';resetFilters();practiceStart(list,list.length,'recall',priority);render();window.scrollTo(0,0);
 }
 function studyAction(act,val){
   switch(act){
@@ -342,7 +314,7 @@ function studyAction(act,val){
     case 'returnDetail':detailView();break;
     case 'compare':compareCases();break;
     case 'practicePair':launchSession([subject,comparison]);break;
-    case 'review':launchSession(poolOf(val,library));break;
+    case 'review':launchSession(poolOf(val,library),val==='due');break;
     case 'notebook':notebook();break;
     case 'goal':goalSheet();break;
     case 'setGoal':{
@@ -354,7 +326,8 @@ function studyAction(act,val){
     case 'solve':
       if(drill.solveStart==null){drill.solveStart=performance.now();drill.solve=null}
       else{drill.solve=Math.round(performance.now()-drill.solveStart);drill.solveStart=null}
-      tick();break;
+      tick();rememberSession();break;
     case 'player':openPlayer(byId.get(val));break;
+    default:practiceAction(act,val);break;
   }
 }
