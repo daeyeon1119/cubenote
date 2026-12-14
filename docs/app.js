@@ -4,6 +4,7 @@ const main = $('#main');
 const txt = (s='')=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 const fmt = n=>n.toLocaleString('ko-KR');
 const symbols = {
+  camera:'<path d="M3 7h4l2-3h6l2 3h4v13H3Z"/><circle cx="12" cy="13" r="4"/>',
   folder:'<path d="M3 6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/>',
   stats:'<path d="M3 3v18h18M8 16v-5m5 5V5m5 11V8"/>',
   eye:'<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>',
@@ -81,7 +82,7 @@ function ensureSet(s){
   return Promise.resolve();
 }
 const key='cubenote-v1';
-function defaults(){return {...studyDefaults(),v:1,set:'OLL',done:{},saved:{},picks:{},size:1,dark:false,hide:false}}
+function defaults(){return {...studyDefaults(),solves:[],v:1,set:'OLL',done:{},saved:{},picks:{},size:1,dark:false,hide:false}}
 function parseState(data) {
   if(data?.v!==1 || !data.done || !data.saved || !data.picks) throw Error();
   const v=defaults();
@@ -95,6 +96,7 @@ function parseState(data) {
   v.dark=data.dark===true;
   v.hide=data.hide===true;
   restoreStudy(v,data);
+  SolveUI.restore(v,data);
   return v;
 }
 let state=defaults();
@@ -207,7 +209,7 @@ function empty(title,desc,k='book'){
   return `<div class="empty">${icon(k,36)}<h3>${title}</h3><p>${desc}</p></div>`;
 }
 function render(){
-  $('nav').innerHTML=[['home','book','공식 모음'],['train','train','암기 연습'],['saved','bookmark','북마크'],['stats','stats','학습 통계']].map(([v,k,t])=>btn('tab',icon(k,21)+t,tab===v?'active':'','',v)).join('');
+  $('nav').innerHTML=[['home','book','공식 모음'],['train','train','암기 연습'],['saved','bookmark','북마크'],['stats','stats','학습 통계'],['solve','camera','솔빙 분석']].map(([v,k,t])=>btn('tab',icon(k,21)+t,tab===v?'active':'','',v)).join('');
   $('#actions').innerHTML=(installed()?'':btn('install',icon('save',16)+'설치','install','홈 화면에 설치'))+pict('search','search','공식 검색')+pict('settings','settings','설정');
   const oldScroll=$('.scroller')?.scrollLeft||0;
   const list=baseCases();
@@ -215,6 +217,7 @@ function render(){
   if(tab==='home')body=cover()+setRow();
   else if(tab==='train')body=practiceView();
   else if(tab==='stats')body=statsView();
+  else if(tab==='solve')body=SolveUI.section();
   else body='<h1 class="pageTitle">북마크</h1>';
   if(tab==='home'||tab==='saved'){
     const filtered=list.filter(c=>filter==='all'||complete(c)===(filter==='done'));
@@ -226,6 +229,7 @@ function render(){
     }else body+=`<div class="cards">${filtered.slice(0,limit).map(c=>card(c,tab==='saved')).join('')}</div>`+more(filtered.length,limit);
   }
   main.innerHTML=body;
+  if(tab==='solve')SolveUI.mount();
   bindQuiz();
   const scroller=$('.scroller');
   if(scroller){
@@ -338,7 +342,7 @@ function settings(){
     <p>암기 완료 ${fmt(n)}개 · 북마크 ${fmt(Object.keys(state.saved).length)}개</p>
     <p>기록은 이 기기에 저장돼요. 앱을 삭제하거나 기기를 바꾸기 전에 백업하세요.</p>
     <div class="row">${btn('export',icon('save',18)+'백업 저장','secondary big')}${btn('import',icon('load',18)+'불러오기','secondary big')}</div>
-    <div class="notice"><h3>큐브노트 1.3.0</h3>
+    <div class="notice"><h3>큐브노트 1.4.0</h3>
     <div class="row">${btn('update',icon('redo',16)+'업데이트 확인','secondary')}${installed()?'':btn('install','홈 화면에 설치','secondary')}</div>
     <p>퍼즐 9종 · 세트 ${sets.length}개 · 케이스 ${fmt(library.length)}개<br>원본 공식 ${fmt(LIB.originalCount)}개 · ${LIB.date} 기준</p>
     <p>SpeedCubeDB의 Gil Zussman과 커뮤니티 기여자가 만든 자료를 사용한 개인 학습용 비공식 앱입니다. 원본과 실시간으로 동기화되지 않습니다.</p>
@@ -372,13 +376,14 @@ async function copy(alg){
     else if(navigator.clipboard)await navigator.clipboard.writeText(alg);
     else{
       const t=document.createElement('textarea');
-      $('.sheet').append(t);t.value=alg;t.select();const ok=document.execCommand('copy');t.remove();if(!ok)throw Error();
+      ($('.sheet')||document.body).append(t);t.value=alg;t.select();const ok=document.execCommand('copy');t.remove();if(!ok)throw Error();
     }
     toast('공식을 복사했어요.');
   }catch{toast('복사하지 못했어요. 공식을 길게 눌러 보세요.')}
 }
 function resetFilters(){group=sub='';limit=18;filter='all'}
 function go(to){
+  if(tab==='solve')SolveUI.leave();
   if(drill)rememberSession();
   tab=to;drill=null;resetFilters();render();window.scrollTo(0,0);
 }
@@ -406,7 +411,7 @@ async function action(act,val){
   let needed=[];
   if(['search','folders','resume','recommend','runRecommended'].includes(act)||(act==='tab'&&val==='stats'))needed=sets;
   if(act==='mode'&&val==='sides')needed=[bySet.get('PLL')];
-  if(act==='cfop')needed=['F2L','OLL','PLL'].map(id=>bySet.get(id));
+  if(act==='cfop'||(act==='tab'&&val==='solve'))needed=['F2L','OLL','PLL'].map(id=>bySet.get(id));
   if(['start','runChallenge'].includes(act)&&practiceMode==='identify'&&current.cases.length<4)needed=sets.filter(s=>s.p===current.p);
   if(act==='tab'&&val==='saved')needed=sets.filter(s=>s.cases.some(saved));
   if(act==='set')needed=[bySet.get(val)];
@@ -465,7 +470,7 @@ async function action(act,val){
     case 'end':state.session=null;save();drill=null;render();window.scrollTo(0,0);break;
     case 'export':exportFile();break;
     case 'import':if(window.CubeAndroid)CubeAndroid.restore();else $('#upload').click();break;
-    case 'confirm':drill=null;folderIndex=-1;practiceMode='recall';state=pending;pending=null;save();current=bySet.get(state.set);theme();closeSheet();go('home');toast('학습 기록을 불러왔어요.');break;
+    case 'confirm':SolveUI.forget();drill=null;folderIndex=-1;practiceMode='recall';state=pending;pending=null;save();current=bySet.get(state.set);theme();closeSheet();go('home');toast('학습 기록을 불러왔어요.');break;
     default:studyAction(act,val);break;
   }
 }
