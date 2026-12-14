@@ -111,6 +111,25 @@ const SolveVision=(()=>{
     }
     return {sticker,n};
   }
+  function identify(frame,grid,poses){
+    // Score all candidates against the same neutral color model. Only use
+    // the winner to calibrate the phone's colors after a confident match.
+    const neutral=sample(frame,grid,typical.map(hsv));
+    const seen=grid.filter(({slot})=>neutral.sticker[slot]>=0);
+    if(seen.length<5)return null;
+    const ranked=poses.map(pose=>{
+      let hits=0,score=0;
+      for(const {slot} of seen){
+        if(pose.visible[slot]===palette[neutral.sticker[slot]]){
+          hits++;score+=C.centers.includes(slot)?2:1;
+        }
+      }
+      return {pose,hits,score};
+    }).sort((a,b)=>b.score-a.score);
+    const best=ranked[0];
+    if(best.hits<seen.length*.64||best.score-ranked[1].score<Math.max(2,seen.length*.14))return null;
+    return best.pose;
+  }
   function tracker(){
     let dx=0,dy=0,ds=1,angle=0;
     return (frame,points,active,model,enabled)=>{
@@ -235,5 +254,5 @@ const SolveVision=(()=>{
     return {feed,output};
   }
   const initialGrid=initial(300,300);
-  return {palette,grid,initial,quads,overlay,modelFor,sample,tracker,decoder};
+  return {palette,grid,initial,quads,overlay,modelFor,sample,tracker,decoder,identify};
 })();

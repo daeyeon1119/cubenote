@@ -60,6 +60,41 @@ const SolveCore=(()=>{
   function faces(s,palette){
     const v=[];for(let i=0;i<54;i++)v[s[i]]=palette[i];return v;
   }
+  // A scramble can be picked up in any of 24 poses after inspection.
+  function poses(moves){
+    return orientations.map(({p})=>{
+      const palette=p.map(i=>colors[i]),bottom=opposite[palette[U]],front=palette[F];
+      const state=fromScramble(moves,bottom,front);
+      return {bottom,front,palette,state,visible:faces(state,palette)};
+    });
+  }
+  function solvedPoses(options,path){
+    const effect=run(identity,path);
+    return options.filter(o=>solved(align(compose(o.state,effect))));
+  }
+  // Keep the moves and camera view unchanged. Re-index the stickers so the
+  // chosen cross is D for CFOP scoring even when the solver held it elsewhere.
+  function crossFrame(options,camera,path,selected=''){
+    const choices=[],seen=new Set();
+    for(const {p} of orientations){
+      const bottom=opposite[camera.palette[p[U]]],front=camera.palette[p[F]];
+      if(seen.has(bottom)||selected&&selected!==bottom)continue;
+      seen.add(bottom);
+      const ref=options.find(o=>o.bottom===bottom&&o.front===front);
+      const actualStart=compose(ref.state,p);
+      // Prefer a cross that stays solved through multiple pairs, not a
+      // coincidental cross in a single intermediate position.
+      let score=0,s=actualStart;
+      for(const word of path||[]){
+        if(!isRot(word))score+=Math.min(5,level(align(s)));
+        s=compose(s,perm(word));
+      }
+      choices.push({ref,actualStart,score});
+    }
+    choices.sort((a,b)=>b.score-a.score);
+    const best=choices[0];
+    return {...best,uncertain:!selected&&(!path||best.score<4||best.score-choices[1].score<3)};
+  }
   function scramble(){
     let result=[],axis=-1;
     const seed=crypto.getRandomValues(new Uint32Array(20));
@@ -256,7 +291,7 @@ const SolveCore=(()=>{
     }
     return best;
   }
-  function solve(start,data,actual){
+  function solve(start,data,actual,actualStart=start){
     const crossesFound=crosses(start),tables=lastLayer(data);
     let best=null,checked=0;
     const finishCache=new Map();
@@ -283,7 +318,7 @@ const SolveCore=(()=>{
     for(const root of crossesFound)explore(root.s,root.path);
     const result={best,checked,cross:crossesFound[0].path};
     if(actual){
-      const t=trace(start,actual);
+      const t=trace(actualStart,actual);
       if(t.complete){
         const oll=t.states[4],pll=t.states[5];
         result.ids=[tables.oll.get(ollKey(oll))?.[0]?.caseId||'',tables.pll.get(pllKey(pll))?.[0]?.caseId||''];
@@ -291,11 +326,11 @@ const SolveCore=(()=>{
     }
     return result;
   }
-  return {base,identity,outer,rotations,orientation,orientations,colors,opposite,scheme,perm,run,faces,stickers,compose,align,face,norm,isRot,metric,fromScramble,scramble,trace,level,solve,stageNames,centers,lastLayer,inverse,observable,repairs,finishedPairs};
+  return {base,identity,outer,rotations,orientation,orientations,colors,opposite,scheme,perm,run,faces,stickers,compose,align,face,norm,isRot,metric,fromScramble,scramble,trace,level,solve,stageNames,centers,lastLayer,inverse,observable,repairs,finishedPairs,poses,solvedPoses,crossFrame};
 })();
 if(typeof WorkerGlobalScope!=='undefined'&&self instanceof WorkerGlobalScope){
   self.onmessage=({data})=>{
-    try{self.postMessage(SolveCore.solve(data.start,data.library,data.actual))}
+    try{self.postMessage(SolveCore.solve(data.start,data.library,data.actual,data.actualStart))}
     catch(e){self.postMessage({error:e.message})}
   };
 }

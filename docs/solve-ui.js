@@ -9,8 +9,8 @@ const SolveUI=(()=>{
   const seq=events=>events.map(e=>e.m);
   const sec=n=>Number(n).toFixed(2)+'초';
   const clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
-  const defaults=()=>({scr:C.scramble().join(' '),bottom:'w',front:'g',events:[],splits:[],from:0,to:0,seconds:0,step:0,active:[0,1,2],points:null,anchors:[],track:true,mirror:false,replay:0,confirmed:false});
-  const serialize=()=>({scr:x.scr,bottom:x.bottom,front:x.front,from:x.from,to:x.to,seconds:x.seconds,splits:x.splits.slice(),
+  const defaults=()=>({scr:C.scramble().join(' '),bottom:'w',front:'g',auto:true,cross:'',events:[],splits:[],from:0,to:0,seconds:0,step:0,active:[0,1,2],points:null,anchors:[],track:true,mirror:false,replay:0,confirmed:false});
+  const serialize=()=>({scr:x.scr,bottom:x.bottom,front:x.front,auto:x.auto,cross:x.cross,from:x.from,to:x.to,seconds:x.seconds,splits:x.splits.slice(),
     events:x.events.map(({m,t,q})=>[m,t,!!q])});
   function decode(v){
     if(!v||typeof v.scr!=='string'||!Object.hasOwn(labels,v.bottom)||!Object.hasOwn(labels,v.front)||!Array.isArray(v.events)||v.events.length>500)return null;
@@ -26,7 +26,10 @@ const SolveUI=(()=>{
       });
       const from=n(v.from),to=n(v.to),splits=Array.isArray(v.splits)?v.splits.slice(0,7):[];
       if(splits.some((t,i)=>!Number.isFinite(t)||t<(i?splits[i-1]:from)||t>to))splits.length=0;
-      return {scr:scramble.join(' '),bottom:v.bottom,front:v.front,events,from,to,seconds:n(v.seconds),splits};
+      const legacy=v.auto===undefined&&(events.length>0||splits.length>0);
+      const auto=!legacy&&v.auto!==false;
+      const cross=legacy?v.bottom:typeof v.cross==='string'&&Object.hasOwn(labels,v.cross)?v.cross:'';
+      return {scr:scramble.join(' '),bottom:v.bottom,front:v.front,auto,cross,events,from,to,seconds:n(v.seconds),splits};
     }catch{return null}
   }
   function restore(v,data){
@@ -61,7 +64,19 @@ const SolveUI=(()=>{
     x=defaults();keep();
   }
   function options(which){
-    return Object.entries(labels).filter(([k])=>which==='bottom'||(k!==x.bottom&&k!==C.opposite[x.bottom])).map(([k,v])=>`<option value="${k}" ${x[which]===k?'selected':''}>${v}</option>`).join('');
+    return Object.entries(labels).filter(([k])=>which!=='front'||(k!==x.bottom&&k!==C.opposite[x.bottom])).map(([k,v])=>`<option value="${k}" ${x[which]===k?'selected':''}>${v}</option>`).join('');
+  }
+  const poseLabel=p=>'아래 '+labels[p.bottom]+' · 앞 '+labels[p.front];
+  const poseList=()=>x.poses??=C.poses(C.norm(x.scr));
+  const cameraPose=()=>poseList().find(p=>p.bottom===x.bottom&&p.front===x.front);
+  const crossOptions=()=>'<option value="">자동</option>'+options('cross');
+  function showBasis(){
+    q('auto').checked=x.auto;q('bottom').value=x.bottom;q('front').innerHTML=options('front');
+    q('cross').value=x.cross;
+    q('basisTitle').textContent=(x.auto?'시작 자세 자동':'시작 자세 직접 설정')+' · Cross '+(labels[x.cross]||'자동');
+    q('basisNote').textContent=x.auto&&!x.events.length?'첫 회전 직전 영상이나 입력한 풀이로 시작 자세를 찾습니다. 색을 바꾸면 직접 설정으로 전환돼요.':poseLabel(x)+(x.auto?' · 자동 추정':' · 직접 설정');
+    const pose=x.auto&&!x.events.length?poseList().find(o=>o.bottom==='y'&&o.front==='g'):cameraPose();
+    renderCube(q('thumb'),pose.state,null,0,pose.palette);
   }
   function section(){
     ready();
@@ -71,13 +86,19 @@ const SolveUI=(()=>{
         <div class="row"><h2>3×3 스크램블</h2>${button('new',icon('redo',16)+'새 문제','textlink')}</div>
         <div class="sa-scramble"><canvas id="sa-thumb" width="300" height="300" aria-label="세팅 후 시작 모양"></canvas><div><div id="sa-scr" class="algorithm">${txt(x.scr)}</div>
         ${button('editScr','수정','textlink')}${button('copy',icon('copy',15)+'복사','textlink')}</div></div>
-        <p>흰색을 위로, 초록색을 앞으로 두고 섞으세요. 그다음 아래에서 고른 방향으로 잡고 시작하세요.</p>
-        <div class="sa-pair"><label>아래 · Cross<select id="sa-bottom">${options('bottom')}</select></label><label>시작 앞면<select id="sa-front">${options('front')}</select></label></div>
+        <p>흰색 위 · 초록색 앞 기준으로 섞으세요. 미리보기 후에는 원하는 방향으로 바로 풀면 돼요.</p>
+        <details class="sa-adjust" id="sa-basis"><summary id="sa-basisTitle">시작 자세 자동 · Cross 자동</summary>
+          <p id="sa-basisNote"></p>
+          <label><input type="checkbox" id="sa-auto">시작 자세 자동 감지</label>
+          <div class="sa-pair"><label>시작 아랫면<select id="sa-bottom">${options('bottom')}</select></label><label>시작 앞면<select id="sa-front">${options('front')}</select></label></div>
+          <label class="sa-duration">비교할 Cross 색<select id="sa-cross">${crossOptions()}</select></label>
+          <p>Cross는 풀이 중 어떤 색의 십자가가 유지되는지 보고 추정해요. 풀이 기록이 없을 때는 시작 아랫면을 기준으로 추천해요.</p>
+        </details>
         <div class="sa-actions">${button('reference','Cross 최단해 · CFOP 추천 풀이 보기','secondary')}</div>
       </section>
       <section class="sa-card">
         <div class="row"><h2>풀이 영상</h2><small class="sa-badge">기기 내 분석 · 베타</small></div>
-        <p>휴대폰을 고정하고 윗면·앞면·오른쪽 면이 보이게 촬영하세요. 첫 회전 전과 마지막 회전 후에 잠시 멈춰 주세요.</p>
+        <p>미리보기 전에 촬영을 켜세요. 윗면·앞면·오른쪽 면이 잘 보이게 찍고, 다 푼 뒤 첫 회전 직전을 시작으로 지정하세요.</p>
         <div class="sa-pair">${button('capture',icon('camera',18)+'촬영','primary')}${button('file',icon('load',17)+'영상 불러오기','secondary big')}</div>
         <input type="file" accept="video/*" id="sa-camera" capture="environment" hidden>
         <input type="file" accept="video/*" id="sa-file" hidden>
@@ -124,8 +145,8 @@ const SolveUI=(()=>{
     return C.fromScramble(scr,x.bottom,x.front);
   }
   const palette=()=>C.scheme(x.bottom,x.front);
-  function renderCube(canvas,s,m=null,amount=0){
-    if(canvas)paintCube(canvas,3,C.stickers(s,palette()),-.61,.54,m,amount);
+  function renderCube(canvas,s,m=null,amount=0,colors=palette()){
+    if(canvas)paintCube(canvas,3,C.stickers(s,colors),-.61,.54,m,amount);
   }
   function mount(){
     if(!q('root'))return;
@@ -133,27 +154,37 @@ const SolveUI=(()=>{
     q('root').onclick=e=>{
       const b=e.target.closest('[data-sa]');if(b&&!b.disabled)act(b.dataset.sa,b.dataset.val);
     };
+    q('auto').onchange=e=>{x.auto=e.target.checked;resetBasis()};
+    q('cross').onchange=e=>{x.cross=e.target.value;keep();showBasis();clearReport()};
     q('bottom').onchange=e=>{
+      x.auto=false;
       x.bottom=e.target.value;if([x.bottom,C.opposite[x.bottom]].includes(x.front))x.front=Object.keys(labels).find(c=>c!==x.bottom&&c!==C.opposite[x.bottom]);
       q('front').innerHTML=options('front');resetBasis();
     };
-    q('front').onchange=e=>{x.front=e.target.value;resetBasis()};
+    q('front').onchange=e=>{x.auto=false;x.front=e.target.value;resetBasis()};
     for(const k of ['file','camera'])q(k).onchange=e=>{
       const file=e.target.files[0];e.target.value='';if(file)attach(file);
     };
     q('duration').onchange=e=>{x.seconds=clamp(Number(e.target.value)||0,0,86400);e.target.value=x.seconds||'';keep();clearReport()};
-    renderCube(q('thumb'),start());refreshLog();
+    showBasis();refreshLog();
     if(video&&video.readyState>=1)bindVideo();
     if(x.report)renderReport();
   }
   function resetBasis(){
     if(busy)cancelScan();
-    renderCube(q('thumb'),start());invalidate();if(video)drawGrid();
+    invalidate();if(video)drawGrid();
   }
   function clearReport(){
     solverId++;worker?.terminate();worker=null;stopReplay();x.report=null;el('report','');
   }
-  function invalidate(){clearReport();x.confirmed=false;refreshLog();keep()}
+  function invalidate(){
+    clearReport();x.confirmed=false;
+    if(x.auto&&x.events.length&&!C.trace(start(),seq(x.events)).complete){
+      const matches=C.solvedPoses(poseList(),seq(x.events));
+      if(matches.length===1){x.bottom=matches[0].bottom;x.front=matches[0].front}
+    }
+    showBasis();refreshLog();keep();
+  }
   function attach(file){
     if(busy)cancelScan();
     if(video)closeVideo();
@@ -199,12 +230,16 @@ const SolveUI=(()=>{
   }
   function drawGrid(index=-1){
     if(!q('grid')||!x.points||!video||busy)return;
-    V.overlay(q('grid'),x.points,x.active,palette(),null,index);
-    const frame=grab();if(!frame)return;
-    const grid=V.grid(x.points,x.active),expected=C.faces(start(),palette());
+    const frame=grab(),grid=V.grid(x.points,x.active);
+    const auto=x.auto&&Math.abs(x.from-video.currentTime)<.2;
+    const found=auto&&frame?V.identify(frame,grid,poseList()):null;
+    V.overlay(q('grid'),x.points,x.active,auto?(found?.palette||[]):palette(),null,index);
+    if(!frame)return;
+    if(auto&&!found){q('signal').textContent='자세 판독 대기 · 첫 회전 직전의 모습에 파란 점을 맞추세요.';return}
+    const expected=(found||cameraPose()).visible;
     const model=V.modelFor(frame,grid,expected),a=V.sample(frame,grid,model);
     const match=grid.filter(({slot})=>V.palette[a.sticker[slot]]===expected[slot]).length;
-    q('signal').textContent='색상 감지 '+a.n+' / '+grid.length+'개'+(Math.abs(x.from-video.currentTime)<.2?' · 시작 상태 일치 '+match+'개':'')+' · 위치 '+x.anchors.length+'곳';
+    q('signal').textContent=(found?poseLabel(found)+' 자동 감지 · ':'')+'색상 감지 '+a.n+' / '+grid.length+'개'+(Math.abs(x.from-video.currentTime)<.2?' · 시작 상태 일치 '+match+'개':'')+' · 위치 '+x.anchors.length+'곳';
   }
   function updateTime(){
     if(!video||!q('now'))return;
@@ -301,11 +336,14 @@ const SolveUI=(()=>{
     v.pause();lockScan(true);el('scanState','시작 색상을 읽고 있어요.');
     try{
       const prefix=resume?x.events.filter(e=>e.t<=at):[];
-      const init=C.run(start(),seq(prefix)),color=palette(),expected=C.faces(init,color);
       await seek(v,at);
       if(id!==scanId)return;
       const corners=pointsAt(at),first=grab();if(!first)throw Error('영상을 읽지 못했어요.');
-      const initialGrid=V.grid(corners,x.active),model=V.modelFor(first,initialGrid,expected);
+      const initialGrid=V.grid(corners,x.active);
+      const pose=x.auto&&!prefix.length?V.identify(first,initialGrid,poseList()):cameraPose();
+      if(!pose)throw Error('시작 자세가 모호해요. 첫 회전 직전으로 시작점을 옮겨 보세요. 필요한 경우 촬영 후 직접 설정할 수 있어요.');
+      const init=C.run(pose.state,seq(prefix)),color=pose.palette,expected=C.faces(init,color);
+      const model=V.modelFor(first,initialGrid,expected);
       const observed=V.sample(first,initialGrid,model);
       const matched=initialGrid.filter(({slot})=>V.palette[observed.sticker[slot]]===expected[slot]).length;
       if(matched<Math.max(4,observed.n*.6))throw Error('시작 상태가 잘 맞지 않아요. 첫 회전 직전의 화면, 스크램블, 아래·앞면 색과 파란 점 위치를 확인하세요.');
@@ -353,17 +391,17 @@ const SolveUI=(()=>{
       if(id!==scanId)return;
       const out=beam.output(),found=out.events.length-prefix.length;
       if(!found||out.accepted<2)throw Error('신뢰할 수 있는 회전을 찾지 못했어요. 시작 자세와 인식 영역을 확인하거나 직접 입력하세요.');
-      snapshot();x.events=out.events;x.step=x.events.length;x.seconds=Number((x.to-x.from).toFixed(3));
+      snapshot();x.bottom=pose.bottom;x.front=pose.front;x.events=out.events;x.step=x.events.length;x.seconds=Number((x.to-x.from).toFixed(3));
       q('duration').value=x.seconds;
       x.diagnostics={samples:out.samples,poor:out.poor,missing:out.missing,weak:x.active.length===1||out.poor>out.samples*.35};
       if(x.diagnostics.weak)q('markers').open=true;
       invalidate();el('scanState',`${frames}프레임 검사 · ${out.poor}프레임 판독 보류 · ${found}개 회전 추정`);
       q('log').scrollIntoView({block:'start'});
-    }catch(e){if(id===scanId)q('scanState').textContent=e.message||'영상을 분석하지 못했어요.'}
+    }catch(e){if(id===scanId){q('scanState').textContent=e.message||'영상을 분석하지 못했어요.';q('scanState').insertAdjacentHTML('beforeend',button('adjust','시작 자세 확인','textlink'))}}
     finally{if(id===scanId){job=null;v.pause();v.playbackRate=Number(q('rate').value);lockScan(false);drawGrid()}}
   }
   function snapshot(){
-    x.previous={events:x.events.map(e=>({...e})),seconds:x.seconds,step:x.step,diagnostics:x.diagnostics};
+    x.previous={events:x.events.map(e=>({...e})),seconds:x.seconds,step:x.step,diagnostics:x.diagnostics,bottom:x.bottom,front:x.front,auto:x.auto};
   }
   function previewStep(){
     if(!q('mini'))return;
@@ -385,6 +423,7 @@ const SolveUI=(()=>{
       ${uncertain?button('unsure','확인할 회전 '+uncertain+'개 · 다음 위치','textlink'):''}
       ${x.diagnostics?.missing.length?button('gaps','판독 보류 구간 확인','textlink'):''}`:'<p>영상을 분석하거나 직접 회전 기호를 입력하세요. 기록이 없어도 위에서 추천 풀이를 볼 수 있어요.</p>');
     if(n){
+      q('review').insertAdjacentHTML('afterbegin',button('adjust',poseLabel(x)+(x.auto?' · 자동 추정':' · 직접 설정')+' 〉','textlink'));
       if(x.diagnostics?.weak)q('review').insertAdjacentHTML('afterbegin','<p class="sa-check">보이는 스티커가 부족해 회전이 빠지거나 잘못 잡혔을 수 있어요. 기호를 눌러 원본과 대조하거나 세 면이 보이게 다시 촬영하세요.</p>'+button('markOnly','영상 보면서 구간 시간 찍기','secondary sa-wide'));
       q('step').oninput=e=>jump(Number(e.target.value));previewStep();
     }
@@ -450,8 +489,10 @@ const SolveUI=(()=>{
   }
   function comparison(withInput){
     if(busy)return;
-    const initial=start(),actual=withInput?seq(x.events):null;
-    if(withInput&&!C.trace(initial,actual).complete)return toast('풀이를 먼저 완성하세요.');
+    const actual=withInput?seq(x.events):null;
+    if(withInput&&!C.trace(start(),actual).complete)return toast('풀이를 먼저 완성하세요.');
+    const frame=C.crossFrame(poseList(),cameraPose(),actual,x.cross);
+    const {actualStart,ref:{state:initial}}=frame;
     video?.pause();clearReport();const id=solverId;
     const library=Object.fromEntries(['OLL','PLL'].map(k=>[k,bySet.get(k).cases.map(c=>[c.id,c.a.map(a=>a[0])])]));
     el('report','<section class="sa-card"><h2>CFOP 풀이를 탐색하고 있어요…</h2><progress></progress></section>');
@@ -460,22 +501,23 @@ const SolveUI=(()=>{
       if(id!==solverId)return;
       worker?.terminate();worker=null;
       if(res.error||!res.best){el('report','<p>끝까지 풀리는 후보를 찾지 못했어요. 스크램블을 확인하세요.</p>');return}
-      x.report={...res,actual};x.replay=0;renderReport();
+      x.report={...res,actual,frame};x.replay=0;renderReport();
     };
-    const fallback=()=>{if(id!==solverId)return;try{done(C.solve(initial,library,actual))}catch(e){done({error:e.message})}};
+    const fallback=()=>{if(id!==solverId)return;try{done(C.solve(initial,library,actual,actualStart))}catch(e){done({error:e.message})}};
     try{
       worker=new Worker('solve-core.js');
       worker.onmessage=e=>done(e.data);
       worker.onerror=e=>{e.preventDefault();if(id===solverId){worker?.terminate();worker=null;fallback()}};
-      worker.postMessage({start:initial,library,actual});
+      worker.postMessage({start:initial,library,actual,actualStart});
     }catch{fallback()}
   }
 
   const diff=n=>n>0?'+'+n:String(n);
   const drillIds=()=>x.report?.cases||[];
   function renderReport(){
-    const r=x.report,{actual,best}=r,path=best.path,initial=start();
-    const ref=C.trace(initial,path),mine=actual&&C.trace(initial,actual);
+    const r=x.report,{actual,best,frame}=r,path=best.path;
+    const basis=frame.ref,ref=C.trace(basis.state,path),mine=actual&&C.trace(frame.actualStart,actual);
+    const basisText=x.cross?'직접 선택':!actual?'기본 기준':frame.uncertain?'추정 불확실':'자동 추정';
     const count=actual?C.metric(actual):0,delta=count-best.cost;
     const gaps=actual&&gapInfo(x.events,x.from,x.to);
     const timed=gaps&&gaps.first<=x.events[0].t&&gaps.last+.001>=x.events.at(-1).t;
@@ -491,7 +533,7 @@ const SolveUI=(()=>{
       const a=mine?.stages[i],duration=timed?sec(boundary(a.end)-boundary(a.start)):'';
       const line=(t,prefix,p)=>{
         const frames=(p===actual?mine:ref).frames;
-        const pairs=i<=4?C.finishedPairs(frames[t.start],frames[t.end],palette()):[];
+        const pairs=i<=4?C.finishedPairs(frames[t.start],frames[t.end],basis.palette):[];
         const slots=pairs.map(pair=>pair.map(k=>labels[k]).join('·')).join(' / ');
         return `<div class="sa-line"><small>${prefix}</small><span>${slots?`<small>${i===0?'Cross + ':''}${slots}</small><br>`:''}${txt(p.slice(t.start,t.end).join(' ')||'Skip')}</span></div>`;
       };
@@ -506,7 +548,10 @@ const SolveUI=(()=>{
     el('report',`${!mine&&x.splits.length===7?splitReport(ref):''}<section class="sa-card">
       <h2>${mine?'내 풀이와 CFOP 비교':'CFOP 추천 풀이'}</h2>${metric}
       <p>같은 스크램블에서 찾은 ${r.checked}개 경로 중 가장 짧은 풀이예요. 전체 최단해는 보장하지 않아요.</p>
-      <div class="sa-cross"><b>Cross 최단 ${r.cross.length}수</b><div>${txt(r.cross.join(' ')||'Skip')}</div><small>선택한 아래 색 기준 · 바깥 면 회전만 사용</small></div>
+      <div class="sa-cross"><b>${labels[basis.bottom]} Cross 최단 ${r.cross.length}수 · ${basisText}</b><div>${txt(r.cross.join(' ')||'Skip')}</div>
+      <small>추천 자세 · ${poseLabel(basis)}<br>바깥 면 회전만 사용</small>
+      ${frame.uncertain&&mine?'<p>풀이에서 Cross 색을 구분하기 어려워요. 실제로 맞춘 색을 아래에서 바꿀 수 있어요.</p>':''}
+      <label>비교할 Cross 색<select id="sa-resultCross">${crossOptions()}</select></label></div>
       <div class="sa-table ${mine?'mine':''} ${timed?'timed':''}"><div class="sa-columns"><b>단계</b>${mine?'<span>나</span>':''}<span>추천</span>${mine?'<span>차이</span>':''}${timed?'<span>시간</span>':''}</div>
       ${ref.stages.map(row).join('')}</div>
       <p class="sa-tiny">단계를 눌러 회전 기호를 확인하세요. 각 단계가 처음 완성된 시점으로 나눠요. 180°·두 층·중간층 회전은 각 1수, x y z는 별도 집계해요.${timed?' 시간은 영상의 회전 감지 시각 기준이에요.':''}</p>
@@ -526,7 +571,7 @@ const SolveUI=(()=>{
       const i=x.replay=clamp(k,0,max);q('position').value=i;
       function paint(name,t,p){
         const step=Math.min(i,p.length);
-        renderCube(q(name),t.frames[step]);
+        renderCube(q(name),t.frames[step],null,0,basis.palette);
         q(name+'Text').textContent=step+'/'+p.length+'　'+(p[step-1]||'시작');
       }
       if(mine)paint('mine',mine,actual);
@@ -534,11 +579,14 @@ const SolveUI=(()=>{
       if(sync)sync.currentTime=i?x.events[Math.min(actual.length,i)-1].t:x.from;
     }
     r.show=show;
+    q('resultCross').onchange=e=>{
+      x.cross=e.target.value;keep();showBasis();comparison(!!actual);
+    };
     const motions=paths=>paths.map(m=>readMoves(m,3)[0]),aMoves=motions(actual||[]),bMoves=motions(path);
     r.tween=(i,f)=>{
       const ease=f*f*(3-2*f);
-      if(aMoves[i])renderCube(q('mine'),mine.frames[i],aMoves[i],ease);
-      if(bMoves[i])renderCube(q('best'),ref.frames[i],bMoves[i],ease);
+      if(aMoves[i])renderCube(q('mine'),mine.frames[i],aMoves[i],ease,basis.palette);
+      if(bMoves[i])renderCube(q('best'),ref.frames[i],bMoves[i],ease,basis.palette);
     };
     q('position').oninput=e=>{stopReplay();show(Number(e.target.value))};show(x.replay);
   }
@@ -583,6 +631,7 @@ const SolveUI=(()=>{
     try{
       switch(op){
         case 'close':return closeSheet();
+        case 'adjust':q('basis').open=true;q('basis').scrollIntoView({block:'start'});return;
         case 'new':
           if(x.events.length||x.splits.length||video)return modal('새 스크램블',`<p>저장하지 않은 풀이와 현재 영상을 닫고 새 문제를 만들까요?</p><div class="sa-pair">${button('close','취소')}${button('reset','새 문제','primary')}</div>`);
           return act('reset');
@@ -623,7 +672,7 @@ const SolveUI=(()=>{
         case 'from':case 'to':
           video.pause();x[op]=video.currentTime;x.splits=[];
           x.seconds=Number(Math.max(0,x.to-x.from).toFixed(3));q('duration').value=x.seconds;
-          rangeLabels();clearReport();keep();return;
+          rangeLabels();drawGrid();clearReport();keep();return;
         case 'play':if(video.paused)video.play().catch(()=>toast('재생할 수 없어요.'));else video.pause();return;
         case 'nextFrame':case 'backFrame':
           video.pause();video.currentTime=clamp(video.currentTime+(op==='nextFrame'?1:-1)/(x.fps||60),0,video.duration);return;
@@ -655,7 +704,7 @@ const SolveUI=(()=>{
           if(op==='saveScr'){
             if(!path.length)throw Error('스크램블을 입력하세요.');
             C.fromScramble(path,x.bottom,x.front);
-            const {bottom,front}=x;closeSheet();forget();Object.assign(x,{bottom,front,scr:path.join(' ')});keep();render();return;
+            const {bottom,front,auto,cross}=x;closeSheet();forget();Object.assign(x,{bottom,front,auto,cross,scr:path.join(' ')});keep();render();return;
           }
           snapshot();x.events=path.map(m=>({m,t:0,q:false}));x.step=path.length;x.diagnostics=null;
           closeSheet();invalidate();return;
